@@ -123,3 +123,20 @@
 .calendar-task-status{display:inline-flex;align-items:center;justify-content:center;min-width:20px;max-width:100%;height:20px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#edf2df;color:#4b6835;font-size:12px;font-weight:900;line-height:20px;font-variant-numeric:tabular-nums}
 .calendar-task-status.is-complete{background:#dcebc4;color:#47672f;border-radius:50%;font-size:14px}
 .calendar-key .key-complete{color:#47672f}
+.task-composer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:14px;background:#f3f7e9}
+.task-composer[hidden]{display:none}
+.task-composer input{min-width:0;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
+.task-composer input:focus{outline:2px solid #587b38;outline-offset:1px}
+.task-composer>button{min-height:46px;padding:8px 12px;border-radius:10px}
+.task-composer small{grid-column:1/-1;color:var(--muted);font-size:11px}
+.inline-task-error{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#ad4155;font-size:13px;overflow-wrap:anywhere}
+.inline-task-error span{flex:1;min-width:0}.inline-task-error button{min-height:44px;font-size:13px}
+#taskNotesForm{display:grid;gap:8px;margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:16px;background:#f3f7e9}
+#taskNotesForm label{display:grid;gap:8px;font-size:14px;font-weight:700}
+#taskNotes{box-sizing:border-box;width:100%;min-width:0;min-height:100px;max-height:240px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-size:16px;line-height:1.6}
+#taskNotes:focus-visible{outline:2px solid #587b38;outline-offset:2px}
+#saveNotes{justify-self:end;min-height:44px;padding:8px 16px}
+#notesStatus{margin:0;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.day-plan button.task-open.has-note{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:12px}
+.day-plan .task-title-label{min-width:0;overflow-wrap:anywhere}
+.day-plan .task-note-mark{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;padding-left:10px;border-left:2px solid #dce7c8;color:#587b38;font-size:12px;font-weight:500;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere;text-align:left}

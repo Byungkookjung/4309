@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="polish.css?v=20261010-header">
     <link rel="stylesheet" href="frog-theme.css?v=20261016">
     <link rel="stylesheet" href="paystubs.css?v=20261021">
-    <link rel="stylesheet" href="work-setup.css?v=20261116">
+    <link rel="stylesheet" href="work-setup.css?v=20261122-import-compact">
 </head>
 <body class="work-body sheet-body">
     <div class="container work-container sheet-container" hidden>
@@ -114,6 +114,21 @@
                     <div id="weekCardTwo"></div>
                 </article>
             </section>
+
+            <details class="sheet-card shift-import" aria-labelledby="shiftImportTitle">
+                <summary class="shift-import-toggle">
+                    <h3 id="shiftImportTitle">TXT 근무표 가져오기</h3>
+                    <svg class="shift-import-chevron" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </summary>
+                <div class="shift-import-body">
+                <p class="shift-import-help">현재 근무지에 저장됩니다. 한 줄에 날짜와 출퇴근 시간만 입력하세요.</p>
+                <label for="shiftImportFile" class="shift-import-file-label">TXT 파일 <input id="shiftImportFile" type="file" accept=".txt,text/plain" /></label>
+                <textarea id="shiftImportText" rows="4" aria-label="근무표 TXT" placeholder="11/23 09:00-17:00&#10;11/24 10:00-16:00" spellcheck="false"></textarea>
+                <p class="shift-import-help">월/일은 올해 기준 · 다른 연도는 2027-01-05처럼 입력 · 시간은 24시간제(9-17도 가능) · 야간 근무는 22:00-06:00<br>휴게: 5.5시간 이상이면 30분 자동 차감 · Holiday: 기본 해제 · 기존 날짜는 덮어쓰지 않습니다.</p>
+                <div id="shiftImportPreview" class="shift-import-preview"></div>
+                <div class="shift-import-actions"><p id="shiftImportStatus" role="status" aria-live="polite"></p><button id="shiftImportSave" class="primary-btn" type="button" disabled>근무 가져오기</button></div>
+                </div>
+            </details>
 
             <section id="sheetCalendarGrid" class="sheet-calendar-grid">
                 <article id="sheetCalendarCard" class="sheet-card">
@@ -265,6 +280,7 @@
     </script>
     <script src="paystubs.js?v=20261021"></script>
     <script src="work-profile.js?v=20261025"></script>
-    <script src="work-setup.js?v=20261116-rates"></script>
+    <script src="shift-import.js?v=20261122"></script>
+    <script src="work-setup.js?v=20261122-shift-import"></script>
 </body>
 </html>

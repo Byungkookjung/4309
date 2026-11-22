@@ -63,6 +63,7 @@ window.addEventListener('pageshow', event => {
 let isEditingRate = false;
 let editingPayoutId = null;
 let regularPayManual = false;
+let shiftImportBusy = false;
 
 const currentHourlyRate = document.getElementById('currentHourlyRate');
 const currentHolidayRate = document.getElementById('currentHolidayRate');
@@ -342,7 +343,7 @@ function loadLocalState() {
 }
 
 function saveLocalState() {
-    localStorage.setItem(STORAGE_SHIFTS, JSON.stringify(shifts));
+    // Shift writes have their own fresh-read lock; settings/payout saves must not overwrite them.
     localStorage.setItem(STORAGE_PAYOUTS, JSON.stringify(payouts));
     localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
 }
@@ -568,15 +569,22 @@ function attachWeekTableHandlers(container) {
     });
 }
 
+async function mutateLocalShifts(change) {
+    const save=()=>{
+        const latest=JSON.parse(localStorage.getItem(STORAGE_SHIFTS)||'[]');
+        const next=change(latest);
+        localStorage.setItem(STORAGE_SHIFTS,JSON.stringify(next));shifts=next.map(normalizeShift);
+    };
+    if(navigator.locks?.request)await navigator.locks.request('work-shifts-'+activeJobId,save);else save();
+    renderAll();
+}
+
 async function persistShift(shift) {
     if (isRemoteEnabled()) {
         await shiftsCollection(currentUser).doc(String(shift.id)).set(shift);
         return;
     }
-    const index = shifts.findIndex(item => item.id === shift.id);
-    if (index >= 0) shifts[index] = shift; else shifts.push(shift);
-    saveLocalState();
-    renderAll();
+    await mutateLocalShifts(latest=>[...latest.filter(item=>String(item.id||item.date)!==String(shift.id)),shift]);
 }
 
 async function deleteShift(id) {
@@ -584,9 +592,53 @@ async function deleteShift(id) {
         await shiftsCollection(currentUser).doc(String(id)).delete();
         return;
     }
-    shifts = shifts.filter(item => item.id !== String(id));
-    saveLocalState();
-    renderAll();
+    await mutateLocalShifts(latest=>latest.filter(item=>String(item.id||item.date)!==String(id)));
+}
+
+function previewShiftImport(){
+    const input=document.getElementById('shiftImportText'),preview=document.getElementById('shiftImportPreview'),status=document.getElementById('shiftImportStatus'),button=document.getElementById('shiftImportSave');
+    preview.replaceChildren();button.disabled=true;status.dataset.state='';
+    if(!input.value.trim()){status.textContent='';return null;}
+    try{
+        const rows=ShiftImport.parse(input.value);ShiftImport.ensureNew(rows,shifts);
+        for(const row of rows.slice(0,31)){
+            const shift=normalizeShift(row),line=document.createElement('div');
+            line.textContent=`${row.date} · ${row.checkIn}–${row.checkOut} · ${shift.totalHours.toFixed(2)}h (휴게 ${shift.breakHours*60}분)`;preview.append(line);
+        }
+        status.textContent=`${activeJob.name} · ${rows.length}일 가져오기 준비${rows.length>31?' · 미리보기는 첫 31일':''}`;
+        button.disabled=shiftImportBusy;return rows;
+    }catch(error){status.textContent=error.message;status.dataset.state='error';return null;}
+}
+
+async function importShiftsFromText(){
+    if(shiftImportBusy||paystubBusy)return;
+    const rows=previewShiftImport();if(!rows)return;
+    if(!confirm(`${activeJob.name}에 ${rows.length}일의 근무를 가져올까요?\n기존 근무는 변경하지 않습니다.`))return;
+    shiftImportBusy=true;
+    const status=document.getElementById('shiftImportStatus'),controls=['shiftImportText','shiftImportFile','shiftImportSave','switchJobBtn','manageJobsBtn'].map(id=>document.getElementById(id));
+    const disabled=controls.map(control=>control.disabled);controls.forEach(control=>control.disabled=true);
+    status.textContent='근무를 가져오는 중입니다…';
+    try{
+        if(requireAuthRef&&!currentUser)throw Error('계정 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
+        const entries=rows.map(row=>normalizeShift({...row,id:row.date,isHoliday:false,note:''}));
+        if(isRemoteEnabled()){
+            const user=currentUser,collection=shiftsCollection(user);
+            const checkAccount=()=>{if(currentUser?.uid!==user.uid||authApi.auth?.currentUser?.uid!==user.uid)throw Error('계정이 변경됐습니다. 새로고침 후 다시 시도해 주세요.');};
+            checkAccount();const latest=await collection.get({source:'server'});checkAccount();
+            ShiftImport.ensureNew(rows,latest.docs.map(doc=>doc.data()));
+            await dbRef.runTransaction(async transaction=>{
+                checkAccount();
+                for(const entry of entries){const doc=await transaction.get(collection.doc(entry.id));if(doc.exists)throw Error(`${entry.date}에 근무가 추가됐습니다. 새로고침 후 다시 확인해 주세요.`);}
+                checkAccount();for(const entry of entries)transaction.set(collection.doc(entry.id),entry);
+            });
+        }else{
+            if(!navigator.locks?.request)throw Error('이 브라우저에서는 안전한 TXT 가져오기를 지원하지 않습니다. 최신 브라우저를 사용하거나 로그인해 주세요.');
+            await mutateLocalShifts(latest=>{ShiftImport.ensureNew(rows,latest);return [...latest,...entries];});
+        }
+        document.getElementById('shiftImportText').value='';document.getElementById('shiftImportFile').value='';
+        document.getElementById('shiftImportPreview').replaceChildren();status.dataset.state='success';status.textContent=`${activeJob.name}에 ${rows.length}일의 근무를 저장했습니다.`;
+    }catch(error){status.dataset.state='error';status.textContent=error.code?'저장하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.':error.message;}
+    finally{shiftImportBusy=false;controls.forEach((control,index)=>control.disabled=disabled[index]);if(paystubBusy)document.getElementById('switchJobBtn').disabled=true;document.getElementById('shiftImportSave').disabled=!document.getElementById('shiftImportText').value.trim();}
 }
 
 async function handleShiftInput(row) {
@@ -1497,6 +1549,7 @@ const jobIds=Object.keys(JOBS),otherJobId=jobIds[(jobIds.indexOf(activeJobId)+1)
 switchJobBtn.hidden=jobIds.length<2;
 switchJobBtn.textContent = jobIds.length===2?`Switch to ${JOBS[otherJobId].name}`:'Next workplace';
 async function switchWorkplace(jobId,setup=false) {
+    if(shiftImportBusy||paystubBusy)return;
     switchJobBtn.disabled = true;
     try {
         // Finish autosaved shift writes before unloading this job's page.
@@ -1512,6 +1565,17 @@ async function switchWorkplace(jobId,setup=false) {
 }
 switchJobBtn.addEventListener('click',()=>switchWorkplace(otherJobId));
 document.getElementById('manageJobsBtn').addEventListener('click',()=>switchWorkplace(activeJobId,true));
+let shiftImportFileVersion=0;
+document.getElementById('shiftImportText').addEventListener('input',()=>{++shiftImportFileVersion;previewShiftImport();});
+document.getElementById('shiftImportSave').addEventListener('click',importShiftsFromText);
+document.getElementById('shiftImportFile').addEventListener('change',async event=>{
+    const version=++shiftImportFileVersion,file=event.target.files[0];if(!file)return;
+    try{
+        if(file.size>100000||!file.name.toLowerCase().endsWith('.txt'))throw Error('100KB 이하의 TXT 파일을 선택해 주세요.');
+        const text=await file.text();if(version!==shiftImportFileVersion||shiftImportBusy)return;
+        document.getElementById('shiftImportText').value=text;previewShiftImport();
+    }catch(error){if(version!==shiftImportFileVersion)return;document.getElementById('shiftImportText').value='';document.getElementById('shiftImportPreview').replaceChildren();document.getElementById('shiftImportSave').disabled=true;document.getElementById('shiftImportStatus').textContent=error.message;document.getElementById('shiftImportStatus').dataset.state='error';}
+});
 payoutTipsInput.disabled = !activeJob.tips;
 payoutTipsInput.closest('.field').hidden = !activeJob.tips;
 if(!window.__workUser)loadLocalState();

@@ -1,5 +1,5 @@
 // Pocket Paws: install this ONE file in Scriptable.
-// Medium: budget-month, work-week. Large: todo-month. Run in app to connect.
+// Small: todo-today. Medium: budget-month, work-week. Large: todo-month. Run in app to connect.
 const WorkProfile=(()=>{const module={exports:{}};
 (function(root){
     const legacy = [
@@ -647,10 +647,10 @@ return module.exports;})();
 const BASE='https://todo-ledger.web.app';
 const API_KEY='AIzaSyC4i32hyIRXhib_keTTr9zSj3AOolasYLc';
 const CREDENTIALS='pocket-paws-v1-account',PENDING='pocket-paws-v1-pairing';
-const MODES=['todo-month','work-week','budget-month'];
+const MODES=['todo-month','work-week','budget-month','todo-today'];
 const isFinance=kind=>kind==='budget-month';
 const isCalendar=kind=>['todo-month','work-week'].includes(kind);
-const allowedSizes=kind=>isFinance(kind)?['medium']:kind.endsWith('-month')?['large']:kind.endsWith('-week')?['medium']:['small','medium'];
+const allowedSizes=kind=>kind==='todo-today'?['small']:isFinance(kind)?['medium']:kind.endsWith('-month')?['large']:kind.endsWith('-week')?['medium']:['small','medium'];
 const contentKind=kind=>kind.split('-')[0];
 function clearCaches(){for(const kind of [...MODES,'money-month','month','work','todo','work-month','todo-week'])forget('pocket-paws-cache-'+kind);}
 function widgetDimensions(family){
@@ -741,6 +741,12 @@ async function sync(kind){
     const now=new Date(),day=MobileModel.dayKey(now),rows=isCalendar(kind)||isFinance(kind)?[]:Core.today(WorkWidgetData,PlannerModel,day,data,kind);
     const finance=isFinance(kind)?MobileBudget.summarize(data.budgets,data.entries,now):null;
     const snapshot={layoutVersion:2,uid:account.uid,day,rows:rows.slice(0,50),total:rows.length,updated:Date.now(),...(finance?{finance}:{}),...(isCalendar(kind)?{calendar:Core.month(WorkWidgetData,PlannerModel,day,data,contentKind(kind),kind.split('-')[1])}:{})};
+    if(kind==='todo-today'){
+        snapshot.remaining=rows.filter(item=>!item.completed).length;
+        // Preserve a completed item even when the cache limit is filled by pending tasks.
+        const completed=rows.find(item=>item.completed);
+        if(completed&&!snapshot.rows.some(item=>item.completed))snapshot.rows=[...snapshot.rows.slice(0,49),completed];
+    }
     save('pocket-paws-cache-'+kind,snapshot);return snapshot;
 }
 function text(parent,value,size=14,color='#30422a',bold=false){
@@ -754,7 +760,7 @@ function widget(kind,snapshot,error,family=config.widgetFamily||'medium'){
     w.url=isFinance(kind)?BASE+'/ledger.html':BASE+(contentKind(kind)==='work'?'/index.html':'/mobile/planner.html')+'?date=today';
     // Request a refresh just after Edmonton midnight even if the normal interval crosses it.
     w.refreshAfterDate=Core.nextRefresh(MobileModel);
-    if(!MODES.includes(kind)){text(w,'Widget removed',16,'#30422a',true);w.addSpacer(8);text(w,'Use budget-month or work-week (Medium), or todo-month (Large).',13,'#69765c').lineLimit=3;return w;}
+    if(!MODES.includes(kind)){text(w,'Widget removed',16,'#30422a',true);w.addSpacer(8);text(w,'Use todo-today (Small), budget-month or work-week (Medium), or todo-month (Large).',13,'#69765c').lineLimit=3;return w;}
     if(!allowedSizes(kind).includes(family)){
         text(w,'Widget size',16,'#30422a',true);w.addSpacer(8);
         text(w,'Choose '+allowedSizes(kind).join(' or ')+'.',14,'#69765c').lineLimit=3;
@@ -788,7 +794,30 @@ function widget(kind,snapshot,error,family=config.widgetFamily||'medium'){
         if(error)text(w,'Offline · Open to sync',10,'#69765c');
         return w;
     }
-    const title=w.addStack();title.centerAlignContent();text(title,isFinance(kind)?'고정 + 예상 지출':isCalendar(kind)?((kind.endsWith('week')?'WEEK':snapshot?.calendar?.month||'MONTH')+' · '+(contentKind(kind)==='work'?'WORK':'TO DO')):kind==='work'?'TODAY · WORK':'TODAY · TO DO',12,'#69765c',true);title.addSpacer();
+    if(kind==='todo-today'&&snapshot){
+        w.setPadding(10,10,10,10);
+        const header=w.addStack();header.centerAlignContent();
+        text(header,'오늘 할 일',12,'#69765c',true).leftAlignText();header.addSpacer();
+        const mark=header.addImage(frogStamp());mark.imageSize=new Size(17,17);mark.tintColor=new Color('#789847');
+        w.addSpacer(8);
+        const slots=Math.max(1,Math.floor((dimensions.height-20-25-(error?14:0)+3)/23));
+        const rows=snapshot.rows,shown=rows.slice(0,slots),completed=rows.find(item=>item.completed);
+        if(completed&&!shown.some(item=>item.completed))shown[shown.length-1]=completed;
+        if(!rows.length){
+            text(w,'오늘은 할 일이 없어요',14,'#405d2d',true).lineLimit=2;
+        }
+        for(const [index,item] of shown.entries()){
+            const row=w.addStack();row.centerAlignContent();row.size=new Size(dimensions.width-20,20);
+            text(row,item.completed?'✓':'○',14,item.categoryColor,true);row.addSpacer(5);
+            const label=text(row,item.title,14,item.completed?'#69765c':'#30422a',true);
+            label.minimumScaleFactor=1;label.leftAlignText();row.addSpacer();
+            if(index<shown.length-1)w.addSpacer(3);
+        }
+        w.addSpacer();
+        if(error)text(w,'오프라인',9,'#69765c');
+        return w;
+    }
+    const title=w.addStack();title.centerAlignContent();text(title,kind==='todo-today'?'오늘 할 일':isFinance(kind)?'고정 + 예상 지출':isCalendar(kind)?((kind.endsWith('week')?'WEEK':snapshot?.calendar?.month||'MONTH')+' · '+(contentKind(kind)==='work'?'WORK':'TO DO')):kind==='work'?'TODAY · WORK':'TODAY · TO DO',12,'#69765c',true);title.addSpacer();
     const paw=title.addImage(frogStamp());paw.imageSize=new Size(17,17);paw.tintColor=new Color('#789847');
     w.addSpacer(8);
     if(!snapshot){
@@ -805,7 +834,7 @@ async function run(){
         if(args.queryParameters?.state){await acceptConnection();}
         stage='menu';
         const menu=new Alert();menu.title='Pocket Pond';menu.message='Refresh data and preview';
-        menu.addAction('Refresh monthly to do');menu.addAction('Refresh work week');menu.addAction('고정 + 예상 지출 · Medium');menu.addAction('Connect / switch account');menu.addDestructiveAction('Disconnect');menu.addCancelAction('Cancel');
+        menu.addAction('Refresh monthly to do');menu.addAction('Refresh work week');menu.addAction('고정 + 예상 지출 · Medium');menu.addAction('오늘 할 일 · Small');menu.addAction('Connect / switch account');menu.addDestructiveAction('Disconnect');menu.addCancelAction('Cancel');
         const choice=await menu.presentSheet();
         if(choice<0)return;
         if(choice===MODES.length){await connect();return;}
