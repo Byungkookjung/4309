@@ -24,7 +24,7 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
  });
  assert.deepEqual(await page.locator('#categoryList strong').allTextContents(),['일상','Work','Home']);
  assert.deepEqual(await page.locator('#taskList .category-heading h3').allTextContents(),['일상','Work','Home']);
- await page.locator('#addTask').click();assert.deepEqual(await page.locator('#taskCategory option').allTextContents(),['일상','Work','Home']);await page.locator('#closeEditor').click();
+ await page.locator('#addTask').click();assert.equal(await page.locator('.category-group[data-category-id="daily"] .task-composer input').isVisible(),true);assert.equal(await page.locator('#taskEditor').evaluate(el=>el.open),false);
  const cell=date=>page.locator('[data-date="2026-10-'+date+'"]');
  assert.equal(await cell('20').locator('.calendar-task-status').textContent(),'2');
  assert.equal(await cell('21').locator('.is-complete').textContent(),'✓');

@@ -7,6 +7,7 @@ Install the generated `Pocket Paws.js` in Scriptable. Keep its script name **Poc
 | Parameter | Required size | Content |
 | --- | --- | --- |
 | `todo-month` | Large | Current month's tasks and routines, colored by category |
+| `todo-today` | Small only | Today's tasks and routines in 14 pt text; left-aligned list with a frog header, including checked items |
 | `work-week` | Medium | Today centered between three previous and three following days; work times only |
 | `budget-month` | Medium only | Fixed + expected expenses: monthly budget, used amount, remaining/over-budget amount |
 
@@ -27,6 +28,8 @@ The budget widget uses the existing account connection. Replace the installed sc
 - Tapping work opens today's work sheet; tapping Todo opens today's planner. Individual calendar cells and checkmarks are display-only.
 
 ## Install and Update
+
+For today's Todo list, update the existing Pocket Paws script, add a Small Scriptable widget and set Parameter to `todo-today`. The existing account connection is reused. A compact 오늘 할 일 header and frog mark sit above a left-aligned list (4–5 rows depending on device size), with no count footer. When the list overflows, a completed item is included if available; longer titles truncate instead of shrinking. The widget reads today's tasks and routine occurrences using Edmonton time, including moved occurrences. Tap to open today's planner. iOS controls refresh timing; yesterday's cached list is never displayed as today's.
 
 1. Install Scriptable on the iPhone.
 2. Import `Pocket Paws.js`, or replace the entire contents of the existing Pocket Paws script.

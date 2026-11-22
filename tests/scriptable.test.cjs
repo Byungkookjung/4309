@@ -24,9 +24,9 @@ test('today summary respects pay rates, task rules, moved occurrences and comple
  assert.equal(tasks.length,2);assert.equal(tasks[0].title,'Monthly');
 });
 const source=fs.readFileSync(require.resolve('../scriptable/Pocket Paws.js'),'utf8');
-async function harness(kind,cache=new Map(),failure=false,family='medium',now=null,profile=null,finance=null,appChoice=null){
+async function harness(kind,cache=new Map(),failure=false,family='medium',now=null,profile=null,finance=null,appChoice=null,todo=null){
  const labels=[],requests=[],images=[],actions=[];let widget;
- class Stack{addText(v){labels.push(v);return{}}addStack(){return new Stack()}addSpacer(){}addImage(){const image={applyFittingContentMode(){},centerAlignImage(){this.alignment='center'}};images.push(image);return image}setPadding(...padding){this.padding=padding}centerAlignContent(){}layoutVertically(){}async presentMedium(){labels.push('presentMedium')}}
+ class Stack{addText(v){labels.push(v);return{leftAlignText(){this.alignment="left"}}}addStack(){return new Stack()}addSpacer(){}addImage(){const image={applyFittingContentMode(){},centerAlignImage(){this.alignment='center'}};images.push(image);return image}setPadding(...padding){this.padding=padding}centerAlignContent(){}layoutVertically(){}async presentMedium(){labels.push('presentMedium')}async presentSmall(){labels.push('presentSmall')}}
  const Clock=now?class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return +new Date(now);}}:Date;
  const today=mobile.dayKey(new Clock());
  const doc=(id,fields)=>({name:'x/'+id,fields});
@@ -45,6 +45,11 @@ async function harness(kind,cache=new Map(),failure=false,family='medium',now=nu
   }
   if(this.url.includes('/weeklyWorkMeta/'))return JSON.stringify({fields:{hourlyRate:{integerValue:'15'}}});
   if(this.url.includes('/weeklyWorkShifts'))return JSON.stringify({documents:[doc('shift',{date:{stringValue:today},checkIn:{stringValue:'09:00'},checkOut:{stringValue:'17:00'}})]});
+  const personal=['personalTasks','personalRoutines','personalRoutineChecks','personalCategories'].find(name=>this.url.includes('/'+name+'?'));
+  if(todo&&personal){
+   const encode=value=>Array.isArray(value)?{arrayValue:{values:value.map(encode)}}:typeof value==='boolean'?{booleanValue:value}:typeof value==='number'?{integerValue:String(value)}:{stringValue:value};
+   return JSON.stringify({documents:(todo[personal]||[]).map((row,index)=>doc(row.id||String(index),Object.fromEntries(Object.entries(row).map(([key,value])=>[key,encode(value)]))))});
+  }
   if(this.url.includes('/personalTasks'))return JSON.stringify({documents:[doc('task',{date:{stringValue:today},title:{stringValue:'Today fixture task'},completed:{booleanValue:false}})]});
   return JSON.stringify({documents:[]});
  }}
@@ -300,9 +305,47 @@ test('finance drawings stay within Medium canvas bounds, including zero budgets,
 });
 test('app menu previews the Medium budget widget and keeps disconnect indices correct after money removal',async()=>{
  const cache=financeCache(),preview=await harness('budget-month',cache,false,'medium','2026-11-07T18:00:00Z',null,financeFixtures,2);
- assert.deepEqual(preview.actions,['Refresh monthly to do','Refresh work week','고정 + 예상 지출 · Medium','Connect / switch account','Disconnect']);
+ assert.deepEqual(preview.actions,['Refresh monthly to do','Refresh work week','고정 + 예상 지출 · Medium','오늘 할 일 · Small','Connect / switch account','Disconnect']);
  assert.ok(preview.labels.includes('고정 + 예상 지출'));assert.ok(preview.labels.includes('presentMedium'));
  cache.set('pocket-paws-cache-money-month','old');
- const disconnected=await harness('budget-month',cache,false,'medium','2026-11-07T18:00:00Z',null,financeFixtures,4);
+ const disconnected=await harness('budget-month',cache,false,'medium','2026-11-07T18:00:00Z',null,financeFixtures,5);
  assert.equal(disconnected.requests.length,0);assert.equal(cache.has('pocket-paws-v1-account'),false);assert.equal(cache.has('pocket-paws-cache-budget-month'),false);assert.equal(cache.has('pocket-paws-cache-money-month'),false);
+});
+test('Small today Todo reads only today, includes moved routines and sorts unfinished first',async()=>{
+ const now='2026-11-22T18:00:00Z',cache=financeCache();
+ const todo={personalTasks:[
+  {id:'done',title:'Finished task',date:'2026-11-22',completed:true},
+  {id:'pending',title:'Pending task',date:'2026-11-22',completed:false},
+  {id:'past',title:'Yesterday task',date:'2026-11-21',completed:false},
+  {id:'future',title:'Tomorrow task',date:'2026-11-23',completed:false}
+ ],personalRoutines:[{id:'routine',title:'Moved routine',startDate:'2026-11-21',frequency:'yearly'}],
+ personalRoutineChecks:[{routineId:'routine',date:'2026-11-21',movedDate:'2026-11-22',completed:false}]};
+ const result=await harness('todo-today',cache,false,'small',now,null,null,null,todo);
+ const snapshot=JSON.parse(cache.get('pocket-paws-cache-todo-today'));
+ assert.deepEqual(snapshot.rows.map(row=>row.title),['Moved routine','Pending task','Finished task']);
+ assert.equal(snapshot.remaining,2);assert.ok(result.labels.includes('Finished task'));assert.ok(result.labels.includes('✓'));assert.ok(!result.labels.some(label=>/남음|더 보기/.test(label)));
+ assert.ok(!result.labels.includes('Tomorrow task'));assert.ok(!result.labels.includes('Yesterday task'));
+ assert.equal(result.widget.url,'https://todo-ledger.web.app/mobile/planner.html?date=today');
+ assert.equal(result.requests.filter(url=>url.includes('/personal')).length,4);
+ const offline=await harness('todo-today',cache,true,'small',now);
+ assert.ok(offline.labels.some(label=>label.includes('오프라인')));
+ const stale=await harness('todo-today',cache,true,'small','2026-11-23T18:00:00Z');
+ assert.ok(!stale.labels.includes('Pending task'));assert.ok(stale.labels.includes('Unable to sync'));
+ for(const family of ['medium','large']){
+  const wrongSize=await harness('todo-today',financeCache(),false,family,now);
+  assert.ok(wrongSize.labels.includes('Widget size'));assert.equal(wrongSize.requests.length,0);
+ }
+});
+test('today Todo handles empty days, overflow beyond cache limit, and the app preview menu',async()=>{
+ const now='2026-11-22T18:00:00Z';
+ const empty=await harness('todo-today',financeCache(),false,'small',now,null,null,null,{});
+ assert.ok(empty.labels.includes('오늘은 할 일이 없어요'));
+ const tasks=Array.from({length:60},(_,index)=>({id:String(index),title:'Task '+String(index).padStart(2,'0'),date:'2026-11-22',completed:index>=55}));
+ const result=await harness('todo-today',financeCache(),false,'small',now,null,null,null,{personalTasks:tasks});
+ assert.equal(result.labels.filter(label=>/^Task /.test(label)).length,5);
+ assert.ok(result.labels.includes('오늘 할 일'));assert.equal(result.images.length,1);assert.ok(result.labels.includes('Task 55'));assert.ok(result.labels.includes('✓'));
+ assert.ok(!result.labels.some(label=>/남음|더 보기/.test(label)));
+ assert.deepEqual(Array.from(result.widget.padding),[10,10,10,10]);
+ const preview=await harness('todo-today',financeCache(),false,'small',now,null,null,3);
+ assert.ok(preview.labels.includes('presentSmall'));assert.ok(preview.labels.includes('Today fixture task'));
 });

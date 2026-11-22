@@ -10,7 +10,7 @@
     function start(){
         window.__workJobs=profile.jobs;window.__workUser=user;
         section.hidden=true;shell.hidden=false;
-        const script=document.createElement('script');script.src='app.js?v=20261116-manual-regular-pay';document.body.append(script);
+        const script=document.createElement('script');script.src='app.js?v=20261122-shift-import';document.body.append(script);
         const time=document.createElement('script');time.src='mobile-time.js?v=20260911a';script.onload=()=>document.body.append(time);
     }
     try{

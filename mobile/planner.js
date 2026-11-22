@@ -9,6 +9,54 @@
     });
     let user = null, owner = null, tasks = [], routines = [], checks = [], unsub = [];
     let ready = false, busy = false, epoch = 0, editing = null;
+    const inlineGroups=new Map();
+    let inlineQueue=[], inlineDraining=false;
+    function openInline(categoryId=defaultCategory().id){
+        if(!ready)return;
+        const group=inlineGroups.get(selected+'|'+categoryId);
+        if(!group)return;
+        const form=group.querySelector('.task-composer');form.hidden=false;
+        form.querySelector('input').focus();
+    }
+    function makeInlineGroup(category,date){
+        const group=document.createElement('li');group.className='category-group';group.dataset.categoryId=category.id;
+        const head=document.createElement('div');head.className='category-heading';
+        head.append(document.createElement('h3'),button('＋','',()=>openInline(category.id)));
+        const list=document.createElement('ul');list.className='task-list';
+        const form=document.createElement('form');form.className='task-composer';form.hidden=true;
+        const input=document.createElement('input');input.type='text';input.maxLength=200;input.required=true;
+        input.placeholder='할 일을 입력하고 Enter';input.setAttribute('enterkeyhint','enter');
+        const add=document.createElement('button');add.type='submit';add.className='primary';add.textContent='추가';
+        let composing=false;
+        input.addEventListener('compositionstart',()=>composing=true);
+        input.addEventListener('compositionend',()=>composing=false);
+        input.addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.isComposing||composing||event.keyCode===229))event.preventDefault();});
+        form.onsubmit=event=>{
+            event.preventDefault();const title=input.value.trim();
+            if(!ready||composing||!title)return;
+            const job={id:crypto.randomUUID(),payload:{title,date,categoryId:category.id,completed:false},request:epoch,form};
+            input.value='';input.focus();inlineQueue.push(job);drainInline();
+        };
+        form.append(input,add);group.append(head,list,form);return group;
+    }
+    async function drainInline(){
+        if(inlineDraining||busy||!ready)return;
+        inlineDraining=true;
+        try{while(inlineQueue.length&&ready&&!busy){
+            const job=inlineQueue.shift();if(job.request!==epoch)continue;
+            const saved=await write(ref=>ref.collection('personalTasks').doc(job.id).set(job.payload));
+            if(job.request!==epoch)continue;
+            if(!saved){
+                const error=document.createElement('div');error.className='inline-task-error';error.setAttribute('role','alert');
+                const message=document.createElement('span');message.textContent='저장하지 못했어요: '+job.payload.title;
+                const retry=button('다시 저장','다시 저장: '+job.payload.title,()=>{
+                    if(!ready||job.request!==epoch)return;
+                    error.remove();inlineQueue.push(job);drainInline();
+                });
+                error.append(message,retry);job.form.append(error);
+            }
+        }}finally{inlineDraining=false;}
+    }
     const dialog = $('taskEditor');
     let categories = [], categoryEditing = null;
     const categoryDialog = $('categoryEditor');
@@ -16,6 +64,10 @@
     function openTaskMenu(item){
         if(!ready||busy)return;
         menuItem={...item};$('taskMenuTitle').textContent=item.title;
+        $('taskNotes').value=typeof item.notes==='string'?item.notes:'';
+        $('taskNotes').disabled=false;$('notesStatus').textContent='';
+        $('notesLabel').textContent=item.kind==='routine'?'메모 · 반복 일정 전체':'메모';
+        $('menuTomorrow').textContent=item.date>MobileModel.dayKey(new Date())?'Do today':'Do tomorrow';
         $('taskMenuHint').textContent=item.kind==='routine'?'Date moves affect this occurrence only. Repeat edits keep completed dates and replace pending dates from today. Delete removes the whole routine.':'';
         $('menuRoutine').hidden=item.kind==='routine';$('moveDateForm').hidden=true;$('taskMenuError').textContent='';taskMenu.showModal();
     }
@@ -23,6 +75,17 @@
     taskMenu.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
     $('menuEdit').onclick=()=>{if(busy||!menuItem)return;taskMenu.close();openEditor(menuItem.kind,menuItem);};
     $('menuDelete').onclick=async()=>{if(!menuItem||busy)return;const request=epoch;if(await remove(menuItem.kind,menuItem)&&request===epoch)taskMenu.close();};
+    $('taskNotesForm').onsubmit=async event=>{
+        event.preventDefault();if(!menuItem||busy||!ready)return;
+        const notes=$('taskNotes').value,item=menuItem,request=epoch;
+        if(notes.length>4000){$('notesStatus').textContent='메모는 4,000자까지 입력할 수 있어요.';return;}
+        $('taskNotes').disabled=true;$('notesStatus').textContent='';
+        const saved=await write(ref=>ref.collection(item.kind==='routine'?'personalRoutines':'personalTasks').doc(item.id).update({notes}));
+        if(request!==epoch)return;
+        $('taskNotes').disabled=false;
+        if(saved){menuItem={...item,notes};$('taskMenuError').textContent='';}
+        $('notesStatus').textContent=saved?'메모를 저장했어요.':'저장하지 못했어요. 메모는 그대로 있으니 다시 시도해 주세요.';
+    };
     async function moveItem(date){
         if(!menuItem||busy||!model.validDate(date)||date<'1900-01-01'||date>'2199-12-31')return;
         const item=menuItem,request=epoch;
@@ -33,7 +96,11 @@
         });
         if(saved&&request===epoch){taskMenu.close();selected=date;month=date.slice(0,7);render();}
     }
-    $('menuTomorrow').onclick=()=>moveItem(MobileModel.nextDay(MobileModel.dayKey(new Date())));
+    $('menuTomorrow').onclick=()=>{
+        if(!menuItem)return;
+        const today=MobileModel.dayKey(new Date());
+        moveItem(menuItem.date>today?today:MobileModel.nextDay(today));
+    };
     $('menuDate').onclick=()=>{if(busy)return;$('moveDate').value=menuItem.date||selected;$('moveDateForm').hidden=false;$('moveDate').focus();};
     $('moveDateForm').onsubmit=event=>{event.preventDefault();moveItem($('moveDate').value);};
     $('menuRoutine').onclick=()=>{
@@ -186,23 +253,35 @@
             const p=document.createElement('p');p.className='holiday-name '+(holiday.optional?'optional':'holiday');p.textContent=holiday.name+(holiday.optional?' · Optional':' · Alberta');$('holidayNames').append(p);
         }
         const entries=items(selected);$('taskProgress').textContent=ready?`${entries.filter(t=>t.completed).length} of ${entries.length} done`:'Sign in to save your plans';
-        $('taskList').replaceChildren();
-        if(!entries.length)empty($('taskList'),ready?'A clear little day. Add something?':'Your plans stay in your account.');
         const groups = new Map();
+        const activeKeys=new Set(categoryOptions().map(category=>selected+'|'+category.id));
+        for(const child of [...$('taskList').children])if(!activeKeys.has(child.dataset.inlineKey))child.remove();
+        let position=0;
         for(const category of categoryOptions()) {
-            const group=document.createElement('li');group.className='category-group';group.dataset.categoryId=category.id;group.style.setProperty('--category-color',categoryColor(category));
-            const head=document.createElement('div');head.className='category-heading';
-            const label=document.createElement('h3');label.textContent=category.name;
-            head.append(label,mutateButton('＋','Add task to '+category.name,()=>openEditor('task',null,category.id)));
-            const list=document.createElement('ul');list.className='task-list';group.append(head,list);groups.set(category.id,list);
-            $('taskList').append(group);
+            const key=selected+'|'+category.id;
+            if(!inlineGroups.has(key))inlineGroups.set(key,makeInlineGroup(category,selected));
+            const group=inlineGroups.get(key);group.dataset.inlineKey=key;group.style.setProperty('--category-color',categoryColor(category));
+            group.querySelector('h3').textContent=category.name;
+            const plus=group.querySelector('.category-heading button');plus.setAttribute('aria-label','Add task to '+category.name);plus.disabled=!ready;
+            const input=group.querySelector('.task-composer input');input.setAttribute('aria-label',category.name+' 새 할 일');input.disabled=!ready;
+            group.querySelector('.task-composer button').disabled=!ready;
+            const list=group.querySelector('.task-list');list.replaceChildren();groups.set(category.id,list);
+            // Keep the focused composer attached during snapshots and saves (iOS keyboard).
+            if($('taskList').children[position]!==group)$('taskList').insertBefore(group,$('taskList').children[position]||null);
+            position++;
         }
         for(const item of [...entries].sort((a,b)=>Number(!!a.completed)-Number(!!b.completed))){
             const li=document.createElement('li');li.className='task-item'+(item.completed?' done':'');
             li.style.setProperty('--category-color',categoryColor(categoryOptions().find(c=>c.id===resolvedCategory(item.categoryId))));
             const check=mutateButton(item.completed?'🐸':'○',(item.completed?'Mark incomplete: ':'Complete: ')+item.title,()=>toggle(item));check.textContent='';check.className='task-check';check.setAttribute('aria-pressed',String(!!item.completed));
             const title=mutateButton(item.title,'Task options: '+item.title,()=>openTaskMenu(item));title.className='task-title task-open';
-            if(item.kind==='routine'){const tag=document.createElement('span');tag.className='task-kind';tag.textContent='Repeating routine';title.append(tag);}
+            const titleLabel=document.createElement('span');titleLabel.className='task-title-label';titleLabel.textContent=item.title;title.replaceChildren(titleLabel);
+            if(item.kind==='routine'){const tag=document.createElement('span');tag.className='task-kind';tag.textContent='Repeating routine';titleLabel.append(tag);}
+            if(item.notes){
+                title.classList.add('has-note');
+                const note=document.createElement('span');note.className='task-note-mark';note.textContent=item.notes;note.title=item.notes;
+                title.append(note);
+            }
             const actions=document.createElement('div');actions.className='task-actions';
             actions.prepend(dragHandle(item,li));
             li.onclick=event=>{if(!event.target.closest('button'))openTaskMenu(item);};
@@ -216,7 +295,7 @@
             const actions=document.createElement('div');actions.className='task-actions';actions.append(mutateButton('✏️','Edit routine '+routine.title,()=>openEditor('routine',routine)),mutateButton('🗑️','Delete routine '+routine.title,()=>remove('routine',routine)));
             li.append(title,actions);$('routineList').append(li);
         }
-        $('addTask').disabled=$('addRoutine').disabled=!ready||busy;
+        $('addTask').disabled=!ready;$('addRoutine').disabled=!ready||busy;
     }
     function empty(list,text){const li=document.createElement('li');li.className='empty-plan';li.textContent=text;list.append(li);}
     async function write(action){
@@ -225,7 +304,7 @@
         taskMenu.querySelectorAll('button').forEach(b=>b.disabled=true);
         try{await action(owner);if(request!==epoch)return false;$('plannerStatus').textContent='Saved to your account';return true;}
         catch(_){if(request===epoch){$('plannerStatus').textContent='Could not save. Please retry.';$('taskMenuError').textContent=$('editorError').textContent=$('categoryError').textContent='Could not save. Your changes are still here.';}return false;}
-        finally{if(request===epoch){busy=false;$('saveTask').disabled=$('saveCategory').disabled=false;taskMenu.querySelectorAll('button').forEach(b=>b.disabled=false);render();}}
+        finally{if(request===epoch){busy=false;$('saveTask').disabled=$('saveCategory').disabled=false;taskMenu.querySelectorAll('button').forEach(b=>b.disabled=false);render();queueMicrotask(drainInline);}}
     }
     function toggle(item){
         const date=item.occurrenceDate||selected;
@@ -236,6 +315,7 @@
         return write(ref=>ref.collection(kind==='routine'?'personalRoutines':'personalTasks').doc(item.id).delete());
     }
     function openEditor(kind,item=null,categoryId=''){
+        if(kind==='task'&&!item){openInline(categoryId||defaultCategory().id);return;}
         if(!ready||busy)return;editing={kind,id:item?.id||null};$('editorTitle').textContent=(item?'Edit ':'New ')+(kind==='routine'?'routine':'task');
         $('taskTitle').value=item?.title||'';$('taskDate').value=(kind==='routine'?item?.startDate:item?.date)||selected;
         $('taskDate').closest('label').hidden=kind==='task'&&!item;
@@ -281,12 +361,13 @@
         const saved=await write(ref=>{
             const collection=ref.collection(kind==='routine'?'personalRoutines':'personalTasks');
             if(sourceTask){
+                if(typeof sourceTask.notes==='string')payload.notes=sourceTask.notes;
                 const routineRef=collection.doc(),batch=window.__ledgerAuth.db.batch();
                 batch.set(routineRef,payload);batch.delete(ref.collection('personalTasks').doc(sourceTask.id));
                 if(sourceTask.completed&&model.occurs(payload,sourceTask.date))batch.set(ref.collection('personalRoutineChecks').doc(routineRef.id+'_'+sourceTask.date),{routineId:routineRef.id,date:sourceTask.date,completed:true});
                 return batch.commit();
             }
-            return(id?collection.doc(id):collection.doc()).set(payload);
+            return id?collection.doc(id).update(payload):collection.doc().set(payload);
         });
         if(saved&&request===epoch){dialog.close();selected=date;month=date.slice(0,7);render();}
     };
@@ -300,7 +381,7 @@
     $('plannerSignOut').onclick=async()=>{if(!window.confirm('로그아웃할까요?'))return;try{await auth.auth.signOut();}catch(_){$('plannerStatus').textContent='Sign-out failed. Please retry.';}};
     auth.auth.onAuthStateChanged(account=>{
         taskMenu.close();menuItem=null;taskMenu.querySelectorAll('button').forEach(b=>b.disabled=false);
-        ++epoch;const request=epoch;unsub.forEach(stop=>stop());unsub=[];user=account;owner=null;tasks=[];routines=[];checks=[];categories=[];ready=false;busy=false;editing=null;dialog.close();categoryDialog.close();$('saveTask').disabled=$('saveCategory').disabled=false;
+        ++epoch;inlineQueue=[];inlineGroups.clear();$('taskList').replaceChildren();const request=epoch;unsub.forEach(stop=>stop());unsub=[];user=account;owner=null;tasks=[];routines=[];checks=[];categories=[];ready=false;busy=false;editing=null;dialog.close();categoryDialog.close();$('saveTask').disabled=$('saveCategory').disabled=false;
         $('plannerLogin').hidden=!!account;$('plannerSignOut').hidden=!account;$('plannerStatus').textContent=account?'Loading your plans...':'Only you can see your plans.';render();if(!account)return;
         owner=auth.db.collection('users').doc(account.uid);const loaded=new Set(),failed=new Set();
         for(const name of ['personalTasks','personalRoutines','personalRoutineChecks','personalCategories']){

@@ -13,8 +13,11 @@ await page.clock.setFixedTime(new Date('2026-10-12T18:00:00Z'));
 await page.goto(base+'/mobile/planner.html');await page.waitForFunction(()=>!document.querySelector('#addTask').disabled);
 await page.locator('#addCategory').tap();await page.locator('#categoryName').fill('Home & cats');await page.getByRole('radio',{name:'Lilac',exact:true}).check();await page.locator('#saveCategory').tap();await page.waitForFunction(()=>!document.querySelector('#categoryEditor').open);
 await page.getByRole('button',{name:'Add task to Home & cats',exact:true}).tap();
-assert.notEqual(await page.locator('#taskCategory').inputValue(),'');
-await page.locator('#taskTitle').fill('A long task 한국어 https://example.com/'+ 'longword'.repeat(18));assert.equal(await page.locator('#taskDate').isVisible(),false);assert.equal(await page.locator('#taskDate').inputValue(),'2026-10-12');assert.equal(await page.locator('#saveTask').textContent(),'Add');await page.locator('#saveTask').tap();await page.waitForFunction(()=>!document.querySelector('#taskEditor').open);
+const composer=page.locator('.category-group').filter({has:page.locator('h3',{hasText:'Home & cats'})}).locator('.task-composer input');
+assert.equal(await page.locator('#taskEditor').evaluate(el=>el.open),false);
+await composer.fill('A long task 한국어 https://example.com/'+ 'longword'.repeat(18));await composer.press('Enter');
+await page.waitForFunction(()=>Object.keys(store.personalTasks).length===1);
+assert.equal(await composer.inputValue(),'');assert.equal(await composer.evaluate(el=>el===document.activeElement),true);
 assert.match(await page.locator('#holidayNames').textContent(),/Thanksgiving/);assert.equal(await page.locator('#taskList .task-item').count(),1);
 await page.locator('#taskList .task-check').tap();assert.match(await page.locator('#taskProgress').textContent(),/1 of 1/);
 await page.locator('#taskList .task-open').tap();await page.locator('#menuEdit').tap();await page.locator('#taskTitle').fill('Updated task');await page.locator('#saveTask').tap();await page.waitForFunction(()=>!document.querySelector('#taskEditor').open);assert.match(await page.locator('#taskList').textContent(),/Updated task/);
@@ -80,7 +83,13 @@ for(const width of [320,375,390,430,768,1024,1440,1920]){await page.setViewportS
 const alignment=await page.locator('#taskList .task-item').first().evaluate(el=>{const check=el.querySelector('.task-check').getBoundingClientRect(),title=el.querySelector('.task-title').getBoundingClientRect();return Math.abs(check.y+check.height/2-title.y-title.height/2)});assert.ok(alignment<1,name+' check/title centered '+width);
 assert.equal(await page.getByText('Uncategorized',{exact:true}).count(),0);}
 await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(os.tmpdir(),'planner-'+name+'.png'),fullPage:true});
-await page.locator('#addTask').tap();await page.locator('#taskTitle').fill('Keep me on failure');await page.evaluate(()=>failWrites=true);await page.locator('#saveTask').tap();await page.waitForFunction(()=>document.querySelector('#editorError').textContent.includes('Could not save')).catch(async e=>{console.log(await page.locator('#taskForm').evaluate(f=>({valid:f.checkValidity(),inputs:[...f.elements].filter(x=>x.validity&&!x.validity.valid).map(x=>[x.id,x.value,x.validationMessage]),error:document.querySelector('#editorError').textContent})));throw e;});assert.equal(await page.locator('#taskTitle').inputValue(),'Keep me on failure');await page.locator('#closeEditor').tap();await page.evaluate(()=>failWrites=false);
+await page.locator('#addTask').tap();
+const daily=page.locator('.category-group[data-category-id="__daily__"] .task-composer input');
+await page.evaluate(()=>failWrites=true);await daily.fill('Keep me on failure');await daily.press('Enter');
+await page.waitForFunction(()=>document.querySelector('.inline-task-error'));
+assert.match(await page.locator('.inline-task-error').textContent(),/Keep me on failure/);
+assert.equal(await daily.evaluate(el=>el===document.activeElement),true);
+await page.evaluate(()=>failWrites=false);
 await page.locator('#routineList button[aria-label^="Delete"]').tap();await page.waitForFunction(()=>document.querySelectorAll('#routineList .task-item').length===0);assert.equal(await page.locator('#taskList .task-item').count(),0);
 await page.getByRole('button',{name:'Edit category Home & cats',exact:true}).tap();
 assert.equal(await page.getByRole('radio',{name:'Lilac',exact:true}).isChecked(),true);

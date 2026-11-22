@@ -61,6 +61,7 @@ for(const width of [320,375,390,430,768,1024,1440,1920]){
  await page.locator('#mobileCheckIn').fill('14:15');await page.locator('#mobileCheckOut').fill('21:15');
  assert.match(await page.locator('.mobile-time-summary').textContent(),/6.50 hours/);
  await page.locator('.mobile-time-dialog button[type=submit]').tap();
+ await page.locator('.mobile-time-dialog').waitFor({state:'hidden'});
  assert.equal(await page.locator('.mobile-time-dialog').isVisible(),false);
  await page.locator('.mobile-time-trigger').first().tap();assert.equal(await page.locator('#mobileCheckIn').inputValue(),'14:15');
  await page.locator('[data-action=clear]').tap();await page.locator('[data-action=cancel]').tap();
