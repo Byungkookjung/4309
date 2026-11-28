@@ -8,11 +8,21 @@
     section.append(heading,status);document.body.prepend(section);
     let user=null,owner=null,profile=null;
     const breakVersion=value=>Number(value.breakPolicyVersion??(value.defaultBreakMode?1:0));
+    function scheduleFor(job,raw={}){
+        const iron=job?.id==='iron',old=['2026-07-31','2026-09-14','2026-09-28'];
+        return {payFrequency:raw.payFrequency==='monthly'?'monthly':'biweekly',
+            periodAnchor:iron&&(!raw.periodAnchor||!raw.payrollScheduleVersion&&old.includes(raw.periodAnchor))?'2026-10-05':raw.periodAnchor||'2026-07-31',
+            payoutDelay:iron&&!raw.payrollScheduleVersion&&(raw.payoutDelay==null||Number(raw.payoutDelay)===7)?5:Number(raw.payoutDelay??(iron?5:7)),
+            monthlyPayDay:raw.monthlyPayDay==='last'?'last':String(Math.max(1,Math.min(31,Number(raw.monthlyPayDay)||1))),monthlyPayMonth:Number(raw.monthlyPayMonth)===1?1:0};
+    }
+    function checkSchedule(item,latest){
+        if(item.existing&&item.value.payrollScheduleVersion&&JSON.stringify(scheduleFor(item.job,latest))!==JSON.stringify(scheduleFor(item.job,item.expected)))throw Error('Pay period changed in another tab. Reload before saving.');
+    }
     function start(){
         window.__workJobs=profile.jobs;window.__workUser=user;
         section.hidden=true;shell.hidden=false;
-        const script=document.createElement('script');script.src='app.js?v=20261127-recalculate-break-policy';document.body.append(script);
-        const time=document.createElement('script');time.src='mobile-time.js?v=20261127-recalculate-break-policy';script.onload=()=>document.body.append(time);
+        const script=document.createElement('script');script.src='app.js?v=20261128-edit-pay-frequency';document.body.append(script);
+        const time=document.createElement('script');time.src='mobile-time.js?v=20261128-edit-pay-frequency';script.onload=()=>document.body.append(time);
     }
     try{
         if(auth.requireAuth){user=await auth.requireAuth();owner=auth.db.collection('users').doc(user.uid);profile=await WorkProfile.load(owner);}
@@ -61,19 +71,22 @@
         draft.breakMode.value=['none','30min'].includes(savedBreak)?savedBreak:'auto';
         if(!job){
             draft.holiday=field(row,'Holiday multiplier','number','1.5',{required:true,min:'1',max:'10',step:'0.1'});
-            draft.anchor=field(row,'2-week period start','date',new Intl.DateTimeFormat('en-CA',{timeZone:'America/Edmonton',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),{required:true});
-            draft.delay=field(row,'Payday: days after period ends','number','7',{required:true,min:'0',max:'60',step:'1'});
-            draft.frequency=select('Pay frequency',[['biweekly','Every 2 weeks'],['monthly','Monthly']]);
-            draft.payday=select('Monthly payday',[['last','Last day of month'],...Array.from({length:31},(_,i)=>[String(i+1),'Day '+(i+1)])]);
-            draft.payMonth=select('Pay month',[['0','Same month as work'],['1','Following month']]);
-            row.insertBefore(draft.frequency.parentElement,draft.anchor.parentElement);
-            const update=()=>{
-                const monthly=draft.frequency.value==='monthly';
-                for(const input of [draft.anchor,draft.delay]){input.disabled=monthly;input.parentElement.hidden=monthly;}
-                for(const input of [draft.payday,draft.payMonth]){input.disabled=!monthly;input.parentElement.hidden=!monthly;}
-            };
-            draft.frequency.addEventListener('change',update);update();
-        }else{const note=document.createElement('p');note.textContent='시급·휴게시간 변경 시 기존 근무시간과 예상 급여도 재계산됩니다. 실제 급여 입금 내역과 급여 주기는 유지됩니다.';row.append(note);}
+        }
+        const saved=job?scheduleFor(job,savedSettings.get(job.id)):null;
+        draft.anchor=field(row,'2-week period start','date',saved?.periodAnchor||new Intl.DateTimeFormat('en-CA',{timeZone:'America/Edmonton',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),{required:true});
+        draft.delay=field(row,'Payday: days after period ends','number',String(saved?.payoutDelay??7),{required:true,min:'0',max:'60',step:'1'});
+        draft.frequency=select('Pay frequency',[['biweekly','2주급 · Every 2 weeks'],['monthly','월급 · Monthly']]);
+        draft.payday=select('Monthly payday',[['last','Last day of month'],...Array.from({length:31},(_,i)=>[String(i+1),'Day '+(i+1)])]);
+        draft.payMonth=select('Pay month',[['0','Same month as work'],['1','Following month']]);
+        draft.frequency.value=saved?.payFrequency||'biweekly';draft.payday.value=saved?.monthlyPayDay||'last';draft.payMonth.value=String(saved?.monthlyPayMonth??0);
+        row.insertBefore(draft.frequency.parentElement,draft.anchor.parentElement);
+        const update=()=>{
+            const monthly=draft.frequency.value==='monthly';
+            for(const input of [draft.anchor,draft.delay]){input.disabled=monthly;input.parentElement.hidden=monthly;}
+            for(const input of [draft.payday,draft.payMonth]){input.disabled=!monthly;input.parentElement.hidden=!monthly;}
+        };
+        draft.frequency.addEventListener('change',update);update();
+        if(job){const note=document.createElement('p');note.textContent='시급·휴게시간·Pay period를 수정할 수 있습니다. 기간별 집계와 예상 급여는 다시 계산되며, 기존 근무 원본과 실제 입금 내역은 유지됩니다.';row.append(note);}
         drafts.push(draft);list.append(row);
     }
     function resize(){
@@ -97,6 +110,10 @@
                 if(draft.job){
                     const expected=savedSettings.get(draft.job.id)||{},rate=Number(draft.rate.value);
                     const value={};
+                    const previous=scheduleFor(draft.job,expected);
+                    const nextSchedule={payFrequency:draft.frequency.value,...(draft.frequency.value==='monthly'?{monthlyPayDay:draft.payday.value,monthlyPayMonth:Number(draft.payMonth.value)}:{periodAnchor:draft.anchor.value,payoutDelay:Number(draft.delay.value)})};
+                    for(const [key,next] of Object.entries(nextSchedule))if(previous[key]!==next)value[key]=next;
+                    if(Object.keys(value).length)value.payrollScheduleVersion=1;
                     if(rate!==Number(expected.hourlyRate??15))value.hourlyRate=rate;
                     if(draft.breakMode.value!==(expected.defaultBreakMode||'auto')){
                         value.defaultBreakMode=draft.breakMode.value;
@@ -123,6 +140,7 @@
                     for(const item of settings){
                         const ref=owner.collection('weeklyWorkMeta').doc('settings'+item.job.suffix);
                         const doc=await transaction.get(ref),latest=doc.exists?doc.data():{};
+                        checkSchedule(item,latest);
                         if(item.existing&&Number(latest.hourlyRate??15)!==Number(item.expected.hourlyRate??15))throw Error('Hourly rate changed in another tab. Reload before saving.');
                         if(item.existing&&item.value.defaultBreakMode!==undefined&&((latest.defaultBreakMode||'auto')!==(item.expected.defaultBreakMode||'auto')||breakVersion(latest)!==breakVersion(item.expected)))throw Error('휴게시간 설정이 다른 창에서 변경됐습니다. 새로고침 후 다시 저장해 주세요.');
                         if(!item.existing&&doc.exists)throw Error('Workplace settings already exist. Reload before saving.');
@@ -135,6 +153,7 @@
             }else{
                 const pay=settings.map(item=>{
                     const key='weeklySheetSettings'+item.job.suffix,latest=JSON.parse(localStorage.getItem(key)||'{}');
+                    checkSchedule(item,latest);
                     if(item.existing&&Number(latest.hourlyRate??15)!==Number(item.expected.hourlyRate??15))throw Error('Hourly rate changed in another tab. Reload before saving.');
                     if(item.existing&&item.value.defaultBreakMode!==undefined&&((latest.defaultBreakMode||'auto')!==(item.expected.defaultBreakMode||'auto')||breakVersion(latest)!==breakVersion(item.expected)))throw Error('휴게시간 설정이 다른 창에서 변경됐습니다. 새로고침 후 다시 저장해 주세요.');
                     return {key,value:item.existing?{...latest,...item.value}:item.value};
