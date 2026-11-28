@@ -23,3 +23,13 @@ test('monthly numbered paydays and following-month paydays cross years and DST c
 test('settings without a pay frequency retain the old biweekly schedule',()=>{
  assert.deepEqual(schedule({periodAnchor:'2026-10-05',payoutDelay:5},'2026-10-10'),{count:14,start:'2026-10-05',end:'2026-10-18',payday:'2026-10-23',frequency:'biweekly'});
 });
+test('explicitly saved Iron Peak period anchors are not replaced by legacy migration',()=>{
+ const context=vm.createContext({activeJobId:'iron'}),start=source.indexOf('function normalizeSettings('),end=source.indexOf('\n}\n',start)+2;
+ vm.runInContext(source.slice(start,end),context);
+ for(const anchor of ['2026-07-31','2026-09-14','2026-09-28']){
+  context.raw={periodAnchor:anchor,payoutDelay:4,payrollScheduleVersion:1};
+  assert.equal(vm.runInContext('normalizeSettings(raw).periodAnchor',context),anchor);
+ }
+ context.raw={periodAnchor:'2026-07-31',payoutDelay:7};
+ assert.equal(vm.runInContext('normalizeSettings(raw).periodAnchor',context),'2026-10-05');
+});

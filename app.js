@@ -12,7 +12,7 @@ const STORAGE_SETTINGS = `weeklySheetSettings${activeJob.suffix}`;
 
 function normalizeSettings(raw = {}) {
     const oldIronAnchors = ['2026-07-31', '2026-09-14', '2026-09-28'];
-    const periodAnchor = activeJobId === 'iron' && (!raw.periodAnchor || oldIronAnchors.includes(raw.periodAnchor))
+    const periodAnchor = activeJobId === 'iron' && (!raw.periodAnchor || !raw.payrollScheduleVersion && oldIronAnchors.includes(raw.periodAnchor))
         ? '2026-10-05' : (raw.periodAnchor || '2026-07-31');
     return {
         hourlyRate: Number(raw.hourlyRate ?? 15),
