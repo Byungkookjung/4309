@@ -16,6 +16,8 @@ function normalizeSettings(raw = {}) {
         ? '2026-10-05' : (raw.periodAnchor || '2026-07-31');
     return {
         hourlyRate: Number(raw.hourlyRate ?? 15),
+        defaultBreakMode: ['none','30min'].includes(raw.defaultBreakMode)?raw.defaultBreakMode:'auto',
+        breakPolicyVersion: Number(raw.breakPolicyVersion??(raw.defaultBreakMode?1:0)),
         holidayMultiplier: Number(raw.holidayMultiplier ?? 1.5),
         payFrequency: raw.payFrequency==='monthly'?'monthly':'biweekly',
         monthlyPayDay: raw.monthlyPayDay==='last'?'last':String(Math.max(1,Math.min(31,Number(raw.monthlyPayDay)||1))),
@@ -268,7 +270,11 @@ function computeShiftDurationHours(checkIn, checkOut) {
     return Number((minutes / 60).toFixed(2));
 }
 
-function computeBreakHours(shift) {
+function computeBreakHours(shift,policy=typeof settings==='undefined'?{}:settings) {
+    if(!computeShiftDurationHours(shift.checkIn,shift.checkOut))return 0;
+    const mode=Number(shift.breakPolicyVersion||0)<Number(policy.breakPolicyVersion??(policy.defaultBreakMode?1:0))?policy.defaultBreakMode:shift.breakMode;
+    if(mode==='none')return 0;
+    if(mode==='30min')return 0.5;
     return computeShiftDurationHours(shift.checkIn, shift.checkOut) >= 5.5 ? 0.5 : 0;
 }
 
@@ -286,10 +292,13 @@ function normalizeShift(raw) {
         checkIn: raw.checkIn || '',
         checkOut: raw.checkOut || '',
         breakHours: 0,
+        breakMode: ['none','30min'].includes(raw.breakMode)?raw.breakMode:'auto',
+        breakPolicyVersion:Number(raw.breakPolicyVersion||0),
         isHoliday: Boolean(raw.isHoliday),
         note: String(raw.note || ''),
         createdAt: raw.createdAt || new Date().toISOString()
     };
+    if(typeof settings!=='undefined'&&shift.breakPolicyVersion<Number(settings.breakPolicyVersion??(settings.defaultBreakMode?1:0)))shift.breakMode=settings.defaultBreakMode;
     shift.breakHours = computeBreakHours(shift);
     shift.totalHours = computeTotalHours(shift);
     return shift;
@@ -335,6 +344,7 @@ function loadLocalState() {
         shifts = JSON.parse(localStorage.getItem(STORAGE_SHIFTS) || '[]').map(normalizeShift);
         payouts = JSON.parse(localStorage.getItem(STORAGE_PAYOUTS) || '[]').map(normalizePayout);
         settings = normalizeSettings(JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || '{}'));
+        shifts=shifts.map(normalizeShift);
     } catch (error) {
         shifts = [];
         payouts = [];
@@ -409,7 +419,7 @@ function getShiftByDate(dateString) {
 }
 
 function getOrCreateShift(dateString) {
-    return getShiftByDate(dateString) || normalizeShift({ date: dateString, id: dateString });
+    return getShiftByDate(dateString) || normalizeShift({ date: dateString, id: dateString,breakMode:settings.defaultBreakMode,breakPolicyVersion:settings.breakPolicyVersion });
 }
 
 function sortPayouts(list) {
@@ -491,7 +501,7 @@ function buildWeekTableMarkup(weekDates) {
                 <td class="sheet-day-cell ${weekendClass}">${safeText(weekdayLabel(date))}</td>
                 <td><input class="sheet-time-input" data-field="checkIn" type="time" aria-label="Check-in time" value="${safeText(shift.checkIn)}" /><button class="mobile-time-trigger" type="button" data-time-field="checkIn" aria-label="Edit check-in time for ${dateString}">${safeText(shift.checkIn || 'Set time')}</button></td>
                 <td><input class="sheet-time-input" data-field="checkOut" type="time" aria-label="Check-out time" value="${safeText(shift.checkOut)}" /><button class="mobile-time-trigger" type="button" data-time-field="checkOut" aria-label="Edit check-out time for ${dateString}">${safeText(shift.checkOut || 'Set time')}</button></td>
-                <td><input class="sheet-break-input" data-field="breakHours" type="text" value="${safeText(shift.breakHours ? String(shift.breakHours) : '0')}" readonly tabindex="-1" aria-label="Automatic break hours" /></td>
+                <td><select class="sheet-break-input" data-field="breakMode" aria-label="Break for ${dateString}"><option value="auto" ${shift.breakMode==='auto'?'selected':''}>자동 (${computeBreakHours({...shift,breakMode:'auto',breakPolicyVersion:settings.breakPolicyVersion})*60}분)</option><option value="30min" ${shift.breakMode==='30min'?'selected':''}>30분</option><option value="none" ${shift.breakMode==='none'?'selected':''}>없음</option></select></td>
                 <td class="sheet-holiday-cell"><label class="sheet-holiday-toggle" aria-label="Holiday"><input data-field="isHoliday" type="checkbox" ${shift.isHoliday ? 'checked' : ''} /></label></td>
                 <td class="sheet-total-cell">${shift.totalHours.toFixed(2)}</td>
             </tr>
@@ -556,6 +566,7 @@ function attachWeekTableHandlers(container) {
             input.addEventListener('change', () => handleShiftInput(row));
             input.addEventListener('blur', () => handleShiftInput(row));
         });
+        row.querySelector('[data-field="breakMode"]').addEventListener('change',()=>handleShiftInput(row));
         row.querySelectorAll('.sheet-time-input').forEach(input => {
             input.addEventListener('paste', event => {
                 const pastedValue = event.clipboardData?.getData('text');
@@ -602,7 +613,7 @@ function previewShiftImport(){
     try{
         const rows=ShiftImport.parse(input.value);ShiftImport.ensureNew(rows,shifts);
         for(const row of rows.slice(0,31)){
-            const shift=normalizeShift(row),line=document.createElement('div');
+            const shift=normalizeShift({...row,breakMode:settings.defaultBreakMode,breakPolicyVersion:settings.breakPolicyVersion}),line=document.createElement('div');
             line.textContent=`${row.date} · ${row.checkIn}–${row.checkOut} · ${shift.totalHours.toFixed(2)}h (휴게 ${shift.breakHours*60}분)`;preview.append(line);
         }
         status.textContent=`${activeJob.name} · ${rows.length}일 가져오기 준비${rows.length>31?' · 미리보기는 첫 31일':''}`;
@@ -620,7 +631,7 @@ async function importShiftsFromText(){
     status.textContent='근무를 가져오는 중입니다…';
     try{
         if(requireAuthRef&&!currentUser)throw Error('계정 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
-        const entries=rows.map(row=>normalizeShift({...row,id:row.date,isHoliday:false,note:''}));
+        const entries=rows.map(row=>normalizeShift({...row,id:row.date,isHoliday:false,note:'',breakMode:settings.defaultBreakMode,breakPolicyVersion:settings.breakPolicyVersion}));
         if(isRemoteEnabled()){
             const user=currentUser,collection=shiftsCollection(user);
             const checkAccount=()=>{if(currentUser?.uid!==user.uid||authApi.auth?.currentUser?.uid!==user.uid)throw Error('계정이 변경됐습니다. 새로고침 후 다시 시도해 주세요.');};
@@ -647,15 +658,19 @@ async function handleShiftInput(row) {
     const checkOut = row.querySelector('[data-field="checkOut"]').value;
     const isHoliday = row.querySelector('[data-field="isHoliday"]').checked;
     const draft = normalizeShift({
+        ...getOrCreateShift(date),
         id: date,
         date,
         checkIn,
         checkOut,
+        breakMode: row.querySelector('[data-field="breakMode"]').value,
+        breakPolicyVersion:settings.breakPolicyVersion,
         isHoliday,
         note: '',
         createdAt: new Date().toISOString()
     });
-    row.querySelector('[data-field="breakHours"]').value = draft.breakHours ? String(draft.breakHours) : '0';
+    const automatic=computeBreakHours({...draft,breakMode:'auto',breakPolicyVersion:settings.breakPolicyVersion});
+    row.querySelector('[data-field="breakMode"] option[value="auto"]').textContent=`자동 (${automatic*60}분)`;
     row.querySelector('.sheet-total-cell').textContent = draft.totalHours.toFixed(2);
 
     const hasData = Boolean(checkIn || checkOut || isHoliday);
@@ -1413,6 +1428,7 @@ async function handleSavePayout() {
 }
 
 function renderAll() {
+    shifts=shifts.map(normalizeShift);
     renderRate();
     renderTopSummary();
     renderWeekSheets();
@@ -1470,6 +1486,7 @@ function startRemoteSync(user) {
         } else {
             settings = normalizeSettings(doc.data());
         }
+        shifts=shifts.map(normalizeShift);
         if (!editingPayoutId && !payoutHoursInput.value && !regularPayManual) resetPayoutForm();
         refreshPayoutTotals();
         renderAll();
