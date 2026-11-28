@@ -13,7 +13,9 @@
         const start = minutes(base.checkIn), end = minutes(base.checkOut);
         if (start === null || end === null) return { ...base, status: 'incomplete' };
         const duration = Number((((end - start + 1440) % 1440) / 60).toFixed(2));
-        const hours = Math.max(0, Number((duration - (duration >= 5.5 ? 0.5 : 0)).toFixed(2)));
+        const mode=Number(shift.breakPolicyVersion||0)<Number(settings.breakPolicyVersion??(settings.defaultBreakMode?1:0))?settings.defaultBreakMode:shift.breakMode;
+        const breakHours=mode==='none'?0:mode==='30min'?0.5:duration>=5.5?0.5:0;
+        const hours = Math.max(0, Number((duration - breakHours).toFixed(2)));
         const rate = Number(settings.hourlyRate ?? 15);
         const multiplier = shift.isHoliday ? Number(settings.holidayMultiplier ?? 1.5) : 1;
         if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(multiplier) || multiplier < 1) throw Error('Invalid pay settings. Check both jobs before exporting.');

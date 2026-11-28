@@ -42,7 +42,8 @@
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date || '') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.checkIn || '') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.checkOut || '')) continue;
                 let start = instant(row.date, row.checkIn);
                 let end = instant(row.checkOut < row.checkIn ? nextDay(row.date) : row.date, row.checkOut);
-                if (end - start >= 5.5 * 3600000) end -= 1800000;
+                const mode=Number(row.breakPolicyVersion||0)<Number(record.settings?.breakPolicyVersion??(record.settings?.defaultBreakMode?1:0))?record.settings.defaultBreakMode:row.breakMode;
+                if (mode==='30min'||mode!=='none'&&end-start>=5.5*3600000) end-=Math.min(1800000,Math.max(0,end-start));
                 start = Math.max(start, monthStart); end = Math.min(end, monthEnd);
                 if (end > start) spans.push([start, end]);
             }

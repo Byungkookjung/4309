@@ -8,7 +8,7 @@
     <title>Weekly Work Sheet</title>
     <link rel="icon" href="favicon-todo.svg?v=20260911" type="image/svg+xml">
     <link rel="stylesheet" href="style.css?v=20261116-mobile-controls">
-    <link rel="stylesheet" href="polish.css?v=20261010-header">
+    <link rel="stylesheet" href="polish.css?v=20261127-optional-break">
     <link rel="stylesheet" href="frog-theme.css?v=20261016">
     <link rel="stylesheet" href="paystubs.css?v=20261021">
     <link rel="stylesheet" href="work-setup.css?v=20261122-import-compact">
@@ -124,7 +124,7 @@
                 <p class="shift-import-help">현재 근무지에 저장됩니다. 한 줄에 날짜와 출퇴근 시간만 입력하세요.</p>
                 <label for="shiftImportFile" class="shift-import-file-label">TXT 파일 <input id="shiftImportFile" type="file" accept=".txt,text/plain" /></label>
                 <textarea id="shiftImportText" rows="4" aria-label="근무표 TXT" placeholder="11/23 09:00-17:00&#10;11/24 10:00-16:00" spellcheck="false"></textarea>
-                <p class="shift-import-help">월/일은 올해 기준 · 다른 연도는 2027-01-05처럼 입력 · 시간은 24시간제(9-17도 가능) · 야간 근무는 22:00-06:00<br>휴게: 5.5시간 이상이면 30분 자동 차감 · Holiday: 기본 해제 · 기존 날짜는 덮어쓰지 않습니다.</p>
+                <p class="shift-import-help">월/일은 올해 기준 · 다른 연도는 2027-01-05처럼 입력 · 시간은 24시간제(9-17도 가능) · 야간 근무는 22:00-06:00<br>휴게: 기본 5.5시간 이상 30분 자동 차감 (가져온 뒤 자동/30분/없음 선택 가능) · Holiday: 기본 해제 · 기존 날짜는 덮어쓰지 않습니다.</p>
                 <div id="shiftImportPreview" class="shift-import-preview"></div>
                 <div class="shift-import-actions"><p id="shiftImportStatus" role="status" aria-live="polite"></p><button id="shiftImportSave" class="primary-btn" type="button" disabled>근무 가져오기</button></div>
                 </div>
@@ -281,6 +281,6 @@
     <script src="paystubs.js?v=20261021"></script>
     <script src="work-profile.js?v=20261025"></script>
     <script src="shift-import.js?v=20261122"></script>
-    <script src="work-setup.js?v=20261122-shift-import"></script>
+    <script src="work-setup.js?v=20261127-recalculate-break-policy"></script>
 </body>
 </html>

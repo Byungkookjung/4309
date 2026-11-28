@@ -623,3 +623,6 @@ body .page-header.app-header .icon-btn{
  flex:0 0 48px;width:48px;min-width:48px;height:48px;min-height:48px;
  padding:0;margin:0;font-size:24px;line-height:1
 }
+
+.mobile-time-dialog select {width:100%;min-width:0;min-height:48px;padding:10px 12px;border:1px solid #d5dfc4;border-radius:12px;background:#fff;color:#30422a;font:inherit;font-size:16px;box-sizing:border-box;}
+.weekly-sheet-table select.sheet-break-input {min-width:0;padding:4px 0;font-size:12px;cursor:pointer;}

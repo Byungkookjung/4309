@@ -24,6 +24,7 @@
                     <button type="button" class="ghost-btn" data-time="21:15">9:15 PM</button>
                 </div>
             </div>
+            <div class="field"><label for="mobileBreakMode">휴게시간</label><select id="mobileBreakMode"><option value="auto">자동 (5.5시간 이상 30분)</option><option value="30min">30분 적용</option><option value="none">휴게시간 없음</option></select></div>
             <p class="mobile-time-summary" aria-live="polite"></p>
             <p class="mobile-time-error" role="alert"></p>
             <div class="mobile-time-actions">
@@ -36,13 +37,14 @@
     const form = dialog.querySelector('form');
     const checkIn = dialog.querySelector('#mobileCheckIn');
     const checkOut = dialog.querySelector('#mobileCheckOut');
+    const breakMode=dialog.querySelector('#mobileBreakMode');
     const error = dialog.querySelector('.mobile-time-error');
     let original;
     let origin;
     let saving = false;
 
     function draft() {
-        return normalizeShift({ ...original, checkIn: checkIn.value, checkOut: checkOut.value });
+        return normalizeShift({ ...original, checkIn: checkIn.value, checkOut: checkOut.value,breakMode:breakMode.value,breakPolicyVersion:settings.breakPolicyVersion });
     }
 
     function preview() {
@@ -58,6 +60,7 @@
         original = { ...getOrCreateShift(origin.date) };
         checkIn.value = original.checkIn;
         checkOut.value = original.checkOut;
+        breakMode.value=original.breakMode||'auto';
         error.textContent = '';
         dialog.querySelector('#mobileTimeDate').textContent = origin.date;
         preview();
@@ -65,6 +68,7 @@
     });
 
     form.addEventListener('input', preview);
+    breakMode.addEventListener('change',preview);
     form.addEventListener('click', event => {
         const button = event.target.closest('button');
         if (!button || saving) return;
@@ -88,7 +92,7 @@
         if (saving) return;
         saving = true;
         error.textContent = '';
-        form.querySelectorAll('button, input').forEach(control => { control.disabled = true; });
+        form.querySelectorAll('button, input, select').forEach(control => { control.disabled = true; });
         try {
             const shift = draft();
             if (!shift.checkIn && !shift.checkOut && !shift.isHoliday) await deleteShift(shift.id);
@@ -98,7 +102,7 @@
             error.textContent = 'Could not save. Please try again.';
         } finally {
             saving = false;
-            form.querySelectorAll('button, input').forEach(control => { control.disabled = false; });
+            form.querySelectorAll('button, input, select').forEach(control => { control.disabled = false; });
         }
     });
 })();
