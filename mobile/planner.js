@@ -234,15 +234,24 @@
         const count=new Date(Date.UTC(year,m,0)).getUTCDate();
         for(let n=1;n<=count;n++){
             const date=`${month}-${String(n).padStart(2,'0')}`, holiday=holidays.find(h=>h.date===date), day=new Date(date+'T12:00:00Z').getUTCDay();
-            const entries=items(date), remaining=entries.filter(item=>!item.completed).length;
+            const entries=items(date), pending=entries.filter(item=>!item.completed), remaining=pending.length;
             const status=!entries.length?'No tasks':remaining?remaining+' tasks remaining':'All tasks completed';
-            const b=button('',`${date}${holiday?', '+holiday.name+(holiday.optional?', optional holiday':''):''}, ${status}`,()=>{selected=date;render();});
+            const preview=pending.slice(0,4),titles=preview.map(item=>item.title).join(', ');
+            const b=button('',`${date}${holiday?', '+holiday.name+(holiday.optional?', optional holiday':''):''}, ${status}${titles?', '+titles:''}`,()=>{selected=date;render();});
             const number=document.createElement('span');number.className='calendar-date-number';number.textContent=String(n);b.append(number);
-            if(entries.length){
-                const badge=document.createElement('span');badge.className='calendar-task-status'+(remaining?'':' is-complete');
-                badge.textContent=remaining?String(remaining):'✓';badge.setAttribute('aria-hidden','true');b.append(badge);
+            if(preview.length){
+                const list=document.createElement('span');list.className='calendar-task-preview';list.setAttribute('aria-hidden','true');
+                for(const item of preview){
+                    const chip=document.createElement('span');chip.className='calendar-task-chip';chip.textContent=item.title;
+                    const category=categories.find(category=>category.id===item.categoryId)||defaultCategory();
+                    chip.style.setProperty('--category-color',categoryColor(category));list.append(chip);
+                }
+                b.append(list);
+            }else if(entries.length){
+                const badge=document.createElement('span');badge.className='calendar-task-status is-complete';
+                badge.textContent='✓';badge.setAttribute('aria-hidden','true');b.append(badge);
             }
-            b.title=status;
+            b.title=titles?status+'\n'+preview.map(item=>item.title).join('\n'):status;
             b.dataset.date=date;b.setAttribute('aria-pressed',String(date===selected));
             if(date===today)b.setAttribute('aria-current','date');
             if(day===0||day===6)b.classList.add('weekend');if(holiday)b.classList.add(holiday.optional?'optional':'holiday');

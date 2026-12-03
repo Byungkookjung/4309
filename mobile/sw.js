@@ -1,4 +1,4 @@
-const CACHE = 'pocket-paws-shell-v13-planner-ranges';
+const CACHE = 'pocket-paws-shell-v14-planner-titles';
 const SHELL = ['./', './index.html', './planner.html', './planner.css', './planner.js', './planner-model.js', './mobile.css', './mobile.js', './model.js', './auth-loader.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', '../cat-mascot.svg', '../cat-paw.svg', '../frog-mascot.svg', '../frog-mark.svg', '../frog-mood-over.svg', '../frog-theme.css'];
 SHELL.push('../ee-model.js', './budget-summary.js');
 const paths = new Set(SHELL.map(path => new URL(path, self.location.href).pathname));

@@ -39,10 +39,12 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
  assert.deepEqual(await page.locator('#taskList .category-heading h3').allTextContents(),['일상','Work','Home']);
  await page.locator('#addTask').click();assert.equal(await page.locator('.category-group[data-category-id="daily"] .task-composer input').isVisible(),true);assert.equal(await page.locator('#taskEditor').evaluate(el=>el.open),false);
  const cell=date=>page.locator('[data-date="2026-10-'+date+'"]');
- assert.equal(await cell('20').locator('.calendar-task-status').textContent(),'2');
+ assert.deepEqual(await cell('20').locator('.calendar-task-chip').allTextContents(),['Pending','Routine']);
  assert.equal(await cell('21').locator('.is-complete').textContent(),'✓');
- assert.equal(await cell('23').locator('.calendar-task-status').count(),0);
- assert.equal(await cell('24').locator('.calendar-task-status').textContent(),'12');
+ assert.equal(await cell('21').locator('.calendar-task-chip').count(),0);
+ assert.equal(await cell('23').locator('.calendar-task-status,.calendar-task-chip').count(),0);
+ assert.deepEqual(await cell('24').locator('.calendar-task-chip').allTextContents(),['Long task 0','Long task 1','Long task 2','Long task 3']);
+ assert.match(await cell('24').getAttribute('aria-label'),/12 tasks remaining, Long task 0/);
  assert.match(await cell('20').getAttribute('aria-label'),/2 tasks remaining/);
  await cell('20').click();
  assert.equal(await page.evaluate(()=>queryLog.length),5,'selecting a day in the same month does not start queries');
@@ -51,15 +53,18 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
  assert.equal(await cell('19').locator('.calendar-date-number').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(88, 123, 56)');
  assert.notEqual(await cell('19').evaluate(n=>getComputedStyle(n).boxShadow),'none');
  await page.getByRole('button',{name:'Complete: Pending',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('[data-date="2026-10-20"] .calendar-task-status').textContent==='1');
+ await page.waitForFunction(()=>document.querySelector('[data-date="2026-10-20"] .calendar-task-chip')?.textContent==='Routine');
+ assert.deepEqual(await cell('20').locator('.calendar-task-chip').allTextContents(),['Routine']);
  await page.getByRole('button',{name:'Complete: Routine',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('[data-date="2026-10-20"] .is-complete'));
  await page.getByRole('button',{name:'Mark incomplete: Pending',exact:true}).click();
- assert.equal(await cell('20').locator('.calendar-task-status').textContent(),'1');
+ assert.deepEqual(await cell('20').locator('.calendar-task-chip').allTextContents(),['Pending']);
  for(const width of [320,390,768,1440]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.equal(await page.locator('.calendar-task-status').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
+  assert.equal(await cell('24').locator('.calendar-task-chip:visible').count(),width<380?3:4);
+  assert.equal(await cell('24').locator('.calendar-task-chip').first().evaluate(node=>getComputedStyle(node).textOverflow),'ellipsis');
  }
  await page.setViewportSize({width:390,height:844});await page.locator('.planner-calendar').screenshot({path:'/tmp/planner-counts-'+engine+'.png'});
  await page.evaluate(()=>{
@@ -89,5 +94,5 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
   ['personalRoutineChecks','date','>=','2026-11-01','date','<','2026-12-01'],
   ['personalRoutineChecks','movedDate','>=','2026-11-01','movedDate','<','2026-12-01']
  ]);
- console.log(engine,'remaining counts, completed badge, empty dates, routines and responsive layout PASS');await browser.close();
+ console.log(engine,'unfinished titles, completed badge, month ranges and responsive layout PASS');await browser.close();
 }})().catch(e=>{console.error(e);process.exit(1)});
