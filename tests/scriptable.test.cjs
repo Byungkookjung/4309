@@ -25,7 +25,7 @@ test('today summary respects pay rates, task rules, moved occurrences and comple
 });
 const source=fs.readFileSync(require.resolve('../scriptable/Pocket Paws.js'),'utf8');
 async function harness(kind,cache=new Map(),failure=false,family='medium',now=null,profile=null,finance=null,appChoice=null,todo=null){
- const labels=[],requests=[],images=[],actions=[];let widget;
+ const labels=[],requests=[],queries=[],images=[],actions=[];let widget;
  class Stack{addText(v){labels.push(v);return{leftAlignText(){this.alignment="left"}}}addStack(){return new Stack()}addSpacer(){}addImage(){const image={applyFittingContentMode(){},centerAlignImage(){this.alignment='center'}};images.push(image);return image}setPadding(...padding){this.padding=padding}centerAlignContent(){}layoutVertically(){}async presentMedium(){labels.push('presentMedium')}async presentSmall(){labels.push('presentSmall')}}
  const Clock=now?class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return +new Date(now);}}:Date;
  const today=mobile.dayKey(new Clock());
@@ -39,10 +39,20 @@ async function harness(kind,cache=new Map(),failure=false,family='medium',now=nu
    if(this.url.endsWith(':runQuery')){
     assert.equal(this.method,'POST');assert.equal(this.headers['Content-Type'],'application/json');
     const query=JSON.parse(this.body).structuredQuery;
-    assert.deepEqual(query.from,[{collectionId:'ledgerEntries'}]);
-    const {start,end}=mobile.monthRange(new Clock());
-    assert.deepEqual(query.where.compositeFilter.filters.map(({fieldFilter:f})=>[f.field.fieldPath,f.op,f.value.stringValue]),[['date','GREATER_THAN_OR_EQUAL',start],['date','LESS_THAN',end]]);
-    return JSON.stringify((finance?.entries||[]).filter(row=>row.date>=start&&row.date<end).map((row,i)=>({document:doc(String(i),encode(row).mapValue.fields)})));
+    const [{collectionId}]=query.from;
+    const [lower,upper]=query.where.compositeFilter.filters.map(({fieldFilter:f})=>[f.field.fieldPath,f.op,f.value.stringValue]);
+    const [field,,start]=lower,end=upper[2];
+    assert.deepEqual([lower[1],upper[0],upper[1]],['GREATER_THAN_OR_EQUAL',field,'LESS_THAN']);
+    queries.push({collectionId,field,start,end});
+    let records;
+    if(collectionId==='ledgerEntries'){
+     assert.deepEqual({start,end},mobile.monthRange(new Clock()));assert.equal(field,'date');
+     records=finance?.entries||[];
+    }else{
+     assert.ok(['personalTasks','personalRoutineChecks'].includes(collectionId));
+     records=todo?.[collectionId]||(collectionId==='personalTasks'&&!todo?[{title:'Today fixture task',date:today,completed:false}]:[]);
+    }
+    return JSON.stringify(records.map((row,i)=>[row.id||String(i),row]).filter(([,row])=>row[field]>=start&&row[field]<end).map(([id,row])=>({document:doc(id,encode(row).mapValue.fields)})));
    }
    return JSON.stringify({documents:(finance?.plans||[]).map((row,i)=>doc(row.id||String(i),encode(row).mapValue.fields))});
   }
@@ -53,18 +63,18 @@ async function harness(kind,cache=new Map(),failure=false,family='medium',now=nu
   }
   if(this.url.includes('/weeklyWorkMeta/'))return JSON.stringify({fields:{hourlyRate:{integerValue:'15'}}});
   if(this.url.includes('/weeklyWorkShifts'))return JSON.stringify({documents:[doc('shift',{date:{stringValue:today},checkIn:{stringValue:'09:00'},checkOut:{stringValue:'17:00'}})]});
-  const personal=['personalTasks','personalRoutines','personalRoutineChecks','personalCategories'].find(name=>this.url.includes('/'+name+'?'));
+  assert.ok(!/\/personal(?:Tasks|RoutineChecks)\?/.test(this.url),'never list the entire Todo history');
+  const personal=['personalRoutines','personalCategories'].find(name=>this.url.includes('/'+name+'?'));
   if(todo&&personal){
    const encode=value=>Array.isArray(value)?{arrayValue:{values:value.map(encode)}}:typeof value==='boolean'?{booleanValue:value}:typeof value==='number'?{integerValue:String(value)}:{stringValue:value};
    return JSON.stringify({documents:(todo[personal]||[]).map((row,index)=>doc(row.id||String(index),Object.fromEntries(Object.entries(row).map(([key,value])=>[key,encode(value)]))))});
   }
-  if(this.url.includes('/personalTasks'))return JSON.stringify({documents:[doc('task',{date:{stringValue:today},title:{stringValue:'Today fixture task'},completed:{booleanValue:false}})]});
   return JSON.stringify({documents:[]});
  }}
  const sandbox={console,Intl,Date:Clock,URLSearchParams,TextEncoder,TextDecoder,Map,Set,Request,Alert:class{addAction(value){actions.push(value)}addDestructiveAction(value){actions.push(value)}addCancelAction(){}async presentSheet(){return appChoice}async presentAlert(){}},config:{runsInWidget:appChoice===null,widgetFamily:family},args:{widgetParameter:kind,queryParameters:{}},
  Keychain:{contains:k=>cache.has(k),get:k=>cache.get(k),set:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)},ListWidget:Stack,DrawContext:class{setTextAlignedCenter(){}setTextAlignedLeft(){}setTextColor(){}setFont(){}drawTextInRect(v){labels.push(v)}drawImageInRect(){}setFillColor(){}fillRect(){}fillEllipse(){}getImage(){return{}}},Rect:class{},Color:class{},Size:class{constructor(width,height){Object.assign(this,{width,height})}},LinearGradient:class{},Font:{systemFont(){},boldSystemFont(){}},SFSymbol:{named:()=>({image:{}})},URLScheme:{forRunningScript:()=> 'scriptable://run'},DateFormatter:class{string(){return '12:00 PM'}},Script:{setWidget:w=>widget=w,complete(){}}};
  await vm.runInNewContext('(async()=>{'+source+'})()',sandbox);
- return{labels,requests,widget,cache,images,actions};
+ return{labels,requests,queries,widget,cache,images,actions};
 }
 test('local WebView crypto bridge returns plain values and completes create/decrypt',async()=>{
  const runtime=fs.readFileSync(require.resolve('../scriptable/runtime.js'),'utf8').split('async function connect(){')[0];
@@ -117,7 +127,7 @@ test('separate calendars fetch only their own data and use isolated caches',asyn
   const result=await harness(kind,cache,false,family);
   const isWork=kind.startsWith('work');
   assert.equal(result.requests.some(u=>u.includes('weeklyWorkShifts')),isWork);
-  assert.equal(result.requests.some(u=>u.includes('personalTasks')),!isWork);
+  assert.equal(result.queries.some(q=>q.collectionId==='personalTasks'),!isWork);
   const snapshot=JSON.parse(cache.get('pocket-paws-cache-'+kind));
   assert.ok(snapshot.calendar.days.every(d=>d.entries.every(e=>e.kind===(isWork?'work':'todo'))));
   if(kind.endsWith('week')){assert.equal(snapshot.calendar.days.length,7);assert.equal(snapshot.calendar.days[3].date,snapshot.day);}
@@ -336,7 +346,12 @@ test('Small today Todo reads only today, includes moved routines and sorts unfin
  assert.equal(snapshot.remaining,2);assert.ok(result.labels.includes('Finished task'));assert.ok(result.labels.includes('✓'));assert.ok(!result.labels.some(label=>/남음|더 보기/.test(label)));
  assert.ok(!result.labels.includes('Tomorrow task'));assert.ok(!result.labels.includes('Yesterday task'));
  assert.equal(result.widget.url,'https://todo-ledger.web.app/mobile/planner.html?date=today');
- assert.equal(result.requests.filter(url=>url.includes('/personal')).length,4);
+ assert.equal(result.requests.filter(url=>url.includes('/personal')).length,2);
+ assert.deepEqual(result.queries,[
+  {collectionId:'personalTasks',field:'date',start:'2026-11-22',end:'2026-11-23'},
+  {collectionId:'personalRoutineChecks',field:'date',start:'2026-11-22',end:'2026-11-23'},
+  {collectionId:'personalRoutineChecks',field:'movedDate',start:'2026-11-22',end:'2026-11-23'}
+ ]);
  const offline=await harness('todo-today',cache,true,'small',now);
  assert.ok(offline.labels.some(label=>label.includes('오프라인')));
  const stale=await harness('todo-today',cache,true,'small','2026-11-23T18:00:00Z');
@@ -358,4 +373,26 @@ test('today Todo handles empty days, overflow beyond cache limit, and the app pr
  assert.deepEqual(Array.from(result.widget.padding),[10,10,10,10]);
  const preview=await harness('todo-today',financeCache(),false,'small',now,null,null,3);
  assert.ok(preview.labels.includes('presentSmall'));assert.ok(preview.labels.includes('Today fixture task'));
+});
+test('monthly Todo queries one Edmonton month and preserves moved and completed checks at year rollover',async()=>{
+ const todo={
+  personalTasks:[{id:'end',date:'2026-12-31',title:'December last day'},{id:'next',date:'2027-01-01',title:'January task'}],
+  personalRoutines:[
+   {id:'i',title:'Moved from November',startDate:'2026-11-30',frequency:'yearly'},
+   {id:'o',title:'Moved to January',startDate:'2026-12-01',frequency:'yearly'},
+   {id:'d',title:'Matched twice',startDate:'2026-12-01',frequency:'yearly'}
+  ],
+  personalRoutineChecks:[
+   {id:'in',routineId:'i',date:'2026-11-30',movedDate:'2026-12-01',completed:true},
+   {id:'out',routineId:'o',date:'2026-12-01',movedDate:'2027-01-01',completed:false},
+   {id:'both',routineId:'d',date:'2026-12-01',movedDate:'2026-12-02',completed:true}
+  ]
+ };
+ const cache=financeCache(),result=await harness('todo-month',cache,false,'large','2027-01-01T06:30:00Z',null,null,null,todo);
+ assert.equal(result.queries.length,3);
+ assert.ok(result.queries.every(({start,end})=>start==='2026-12-01'&&end==='2027-01-01'));
+ const {calendar}=JSON.parse(cache.get('pocket-paws-cache-todo-month'));
+ assert.deepEqual(calendar.days[0].entries.map(({title,completed})=>[title,completed]),[['Moved from November',true]]);
+ assert.deepEqual(calendar.days[1].entries.map(({title,completed})=>[title,completed]),[['Matched twice',true]]);
+ assert.deepEqual(calendar.days.at(-1).entries.map(row=>row.title),['December last day']);
 });

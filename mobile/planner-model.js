@@ -77,5 +77,12 @@
         }
         return result;
     }
-    const api={holidays,validDate,occurs,dayItems,repeatLabel,editRoutine};if(typeof module!=='undefined')module.exports=api;else root.PlannerModel=api;
+    const datedCollections=[
+        ['personalTasks','date'],
+        ['personalRoutineChecks','date'],
+        ['personalRoutineChecks','movedDate']
+    ];
+    // A check can match both date queries; keep one copy of each document.
+    const mergeChecks=(byOriginal,byDestination)=>[...new Map([...byDestination,...byOriginal].map(check=>[check.id,check])).values()];
+    const api={holidays,validDate,occurs,dayItems,repeatLabel,editRoutine,datedCollections,mergeChecks};if(typeof module!=='undefined')module.exports=api;else root.PlannerModel=api;
 })(globalThis);

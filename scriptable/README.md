@@ -45,7 +45,7 @@ Run the script and choose **Refresh monthly to do**, **Refresh work week**, or *
 
 The budget widget queries only the current Edmonton month's transactions and requests a refresh after 30 minutes. Other widgets request a refresh after five minutes. All widgets request a refresh one second after the next Edmonton midnight if sooner. **iOS decides the actual Home Screen refresh time.** Neither exact midnight redraws nor instant task updates are guaranteed; an already displayed widget may remain stale until iOS runs it again.
 
-Todo collections are fetched concurrently. A matching account, Edmonton day and layout-version cache may be used after network failures, with an Offline label. Previous-day data and permission-failure caches are never rendered as current data on a new execution.
+Todo queries fetch tasks and routine check records only for the displayed Edmonton day or month, including occurrences moved into that period. Routine definitions and categories are fetched separately. A matching account, Edmonton day and layout-version cache may be used after network failures, with an Offline label. Previous-day data and permission-failure caches are never rendered as current data on a new execution.
 
 ## Security
 
