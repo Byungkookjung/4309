@@ -37,7 +37,7 @@ For today's Todo list, update the existing Pocket Paws script, add a Small Scrip
 4. Sign in on the trusted website, confirm the account and allow the return to Scriptable.
 5. Add a Large or Medium Scriptable widget, select Pocket Paws, and enter the corresponding parameter above.
 
-The hosted installer is `/scriptable/`. Website deployment does **not** replace code already saved in Scriptable. Update the installed script manually to receive layout/code changes. Normal task and shift updates use the existing account connection.
+The script is available in the repository, not on Firebase Hosting. Website deployment does **not** replace code already saved in Scriptable. Update the installed script manually to receive layout/code changes. Normal task and shift updates use the existing account connection.
 
 ## Refresh
 
