@@ -147,3 +147,26 @@
 .day-plan button.task-open.has-note{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:12px}
 .day-plan .task-title-label{min-width:0;overflow-wrap:anywhere}
 .day-plan .task-note-mark{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;padding-left:10px;border-left:2px solid #dce7c8;color:#587b38;font-size:12px;font-weight:500;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere;text-align:left}
+
+@media (min-width: 600px) {
+    .planner-page { max-width: 760px; padding-inline: 28px; }
+}
+
+@media (min-width: 960px) {
+    .planner-page {
+        display: grid;
+        grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+        column-gap: 24px;
+        align-items: start;
+        max-width: 1280px;
+        padding-inline: 32px;
+    }
+    .planner-page > :is(.topbar, #plannerLogin, #plannerStatus, .install, #plannerSignOut) { grid-column: 1 / -1; }
+    .planner-page > #plannerSignOut { justify-self: start; }
+    .planner-page > .card { min-width: 0; }
+    .planner-calendar { padding: 20px 18px; }
+    .planner-grid { gap: 6px; }
+    .planner-grid .weekday { font-size: 13px; }
+    .planner-grid button { min-height: 74px; padding: 6px 4px; }
+    .calendar-task-chip { font-size: 12px; line-height: 18px; padding-inline: 4px; }
+}

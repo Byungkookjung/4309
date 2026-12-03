@@ -59,13 +59,24 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
  await page.waitForFunction(()=>document.querySelector('[data-date="2026-10-20"] .is-complete'));
  await page.getByRole('button',{name:'Mark incomplete: Pending',exact:true}).click();
  assert.deepEqual(await cell('20').locator('.calendar-task-chip').allTextContents(),['Pending']);
- for(const width of [320,390,768,1440]){
+ for(const width of [320,390,768,960,1440]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  const [calendar,day,categories,routines]=await page.locator('.planner-calendar,.day-plan,.categories,.routines').evaluateAll(nodes=>nodes.map(node=>{
+   const {x,y,width}=node.getBoundingClientRect();return {x,y,width};
+  }));
+  if(width>=960){
+   assert.ok(calendar.width>500&&day.width>=300,'desktop uses the available width');
+   assert.ok(day.x>calendar.x&&Math.abs(day.y-calendar.y)<1,'day list is beside the calendar');
+   assert.ok(categories.y>calendar.y&&routines.x>categories.x,'settings stay below the primary workspace');
+  }else{
+   assert.ok(Math.abs(day.x-calendar.x)<1&&day.y>calendar.y,'mobile and tablet retain their original order');
+  }
   assert.equal(await page.locator('.calendar-task-status').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
   assert.equal(await cell('24').locator('.calendar-task-chip:visible').count(),width<380?3:4);
   assert.equal(await cell('24').locator('.calendar-task-chip').first().evaluate(node=>getComputedStyle(node).textOverflow),'ellipsis');
  }
+ await page.locator('.planner-page').screenshot({path:'/tmp/planner-desktop-'+engine+'.png'});
  await page.setViewportSize({width:390,height:844});await page.locator('.planner-calendar').screenshot({path:'/tmp/planner-counts-'+engine+'.png'});
  await page.evaluate(()=>{
   store.personalTasks.november={title:'November task',date:'2026-11-01',completed:false};
