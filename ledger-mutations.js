@@ -62,11 +62,13 @@
     }
     async function deleteRemote(store,ids){
         store.assertAccount();
+        const deletedOn=model.deletionDay();
         // Read revision BEFORE the history query; every app entry save participates in this fence.
         const initial=await store.revision.get({source:'server'});
         const plans=await store.listPlans();
-        // Soft-deleted budgets retain their links, so only hard deletes need a history scan.
-        const history=plans.some(plan=>ids.includes(String(plan.id))&&!keepsHistory(plan))?await store.listEntries():[];
+        // Only hard deletes need to check for existing references.
+        const hardDeletes=plans.filter(plan=>ids.includes(String(plan.id))&&!keepsHistory(plan));
+        const history=hardDeletes.length?await store.listEntries(hardDeletes):[];
         checkDeletion(ids,plans,history);
         await store.transaction(async tx=>{
             store.assertAccount();const revision=await tx.get(store.revision);
@@ -79,7 +81,7 @@
                 if(JSON.stringify(normalize(parent))!==JSON.stringify(normalize(plans.find(row=>String(row.id)===String(parent.id)))))throw Error('A budget changed while deleting. Reload and review it.');
             }
             for(const parent of current){
-                if(keepsHistory(parent))tx.set(store.plan(String(parent.id)),model.removeParent(parent));
+                if(keepsHistory(parent))tx.set(store.plan(String(parent.id)),model.removeParent(parent,deletedOn));
                 else tx.delete(store.plan(String(parent.id)));
             }
             tx.set(store.revision,{version:version(revision)+1});

@@ -115,7 +115,7 @@ Main tools and companion views:
 
 ### Mobile Web App (Free)
 
-Open `/mobile/` for **Pocket Paws**, a separate mobile-first dashboard. It reads both jobs and the ledger from the existing Google account without modifying records. It includes today/tomorrow shifts, monthly money and a cat recovery clock using the same ledger-income formula as the native app. Sample data is available only through an explicit preview button.
+Open `/mobile/` for **Pocket Pond**, a mobile dashboard that shows the signed-in account's monthly income, spending, and budget without modifying records.
 
 In iPhone Chrome, open the dashboard, tap Share, then **Add to Home Screen**. Its manifest launches `/mobile/` in standalone mode with a cat icon; no paid Apple developer membership or weekly reinstall is needed. This is an app you open, not a live iOS Home Screen widget. Login may be required again in the installed app.
 

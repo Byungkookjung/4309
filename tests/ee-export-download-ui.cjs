@@ -21,7 +21,7 @@ const entries=[{id:'shared',date:'2026-11-01',type:'expense',sourceType:'expecte
     localStorage.ledgerBalances=JSON.stringify({checking:1000,saving:2000,etc:0});
     localStorage.ledgerPlanItems=JSON.stringify(plans);localStorage.ledgerActivity=JSON.stringify(entries);
    },{plans,entries});
-   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/ledger.html');
+   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/ledger.html');await page.locator("#transferTools > summary").click();
    assert.equal(await page.evaluate(()=>LedgerExport.build.eeEnhanced),true);
    // Compare at the exporter boundary, after the app's existing entry normalization.
    const input=await page.evaluate(()=>({entries:activityEntries,plans:planItems}));

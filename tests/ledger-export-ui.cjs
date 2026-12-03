@@ -13,7 +13,7 @@ const base=process.env.MOBILE_TEST_URL||'http://localhost:8000';
     localStorage.setItem('ledgerBalances',JSON.stringify({checking:1000,saving:2000,etc:0}));
     localStorage.setItem('ledgerActivity',JSON.stringify([{id:'a',date:'2026-11-01',reason:'장보기',detail:'Milk & bread',amount:20,type:'expense',isShared:true},{id:'b',date:'2026-11-30',reason:'Paycheck',amount:500,type:'income'},{id:'c',date:'2026-12-01',reason:'Excluded boundary',amount:999,type:'expense'}]));
    });
-   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/ledger.html');
+   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/ledger.html');await page.locator("#transferTools > summary").click();
    const start=page.locator('#activityExportStart'),end=page.locator('#activityExportEnd'),button=page.locator('#activityExportBtn');
    assert.equal(await start.getAttribute('max'),'2026-12-01');assert.equal(await end.getAttribute('max'),'2026-12-01');
    assert.equal(await start.inputValue(),'2026-11-01');assert.equal(await end.inputValue(),'2026-12-01');

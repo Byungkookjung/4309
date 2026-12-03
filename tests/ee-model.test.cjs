@@ -1,6 +1,22 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),EE=require('../ee-model.js'),Export=require('../ee-export.js');
 const plans=()=>EE.applyTemplate([]);
 const entry=(parent,amount,child='',extra={})=>({id:'e',date:'2026-11-01',type:'expense',sourceType:'expected',linkedPlanItemId:parent.id,reason:parent.label,amount,subcategoryId:child,...extra});
+test('budget deletion preserves earlier periods without restoring selection',()=>{
+ const fixed={id:'rent',type:'fixed',amount:900};
+ const parent={id:'food',type:'expected',label:'Food',subcategories:[{id:'a',label:'Food',amount:100},{id:'old',label:'Old',amount:200,archived:true}]};
+ const deleted=EE.removeParent(parent,'2026-12-03'),rent=EE.removeParent(fixed,'2026-12-03');
+ assert.equal(EE.budget(deleted),0);
+ assert.equal(EE.budget(EE.normalize(deleted),'2026-11-01'),100);
+ assert.equal(EE.budget(rent,'2026-12-01'),900);
+ assert.equal(EE.budget(rent,'2027-01-01'),0);
+ const prior=entry(parent,25,'a');
+ const report=EE.breakdown(deleted,[prior],[deleted],'2026-11-01');
+ assert.deepEqual([report.planned,report.actual,report.children[0].planned,report.children[1].planned],[100,25,100,0]);
+ assert.equal(EE.subcategoryLabel(prior,[deleted]),'Food');
+ assert.equal(EE.breakdown(deleted,[prior],[deleted],'2026-12-03').planned,0);
+ assert.equal(EE.deletionDay(new Date('2026-12-04T06:00:00Z')),'2026-12-03');
+ assert.equal(EE.budget({...fixed,deleted:true},'2026-11-01'),0,'legacy tombstones have no recoverable budget');
+});
 test('EE deletion hides parents and children without orphaning historical records',()=>{
  const parent=plans()[0];
  for(const subcategories of [parent.subcategories,[],parent.subcategories.map(child=>({...child,archived:true}))]){

@@ -14,7 +14,7 @@ const entries=[{id:'existing',date:'2026-11-01',type:'expense',sourceType:'expec
     if(localStorage.fixture)return;localStorage.fixture='1';localStorage.ledgerBalances=JSON.stringify({checking:1000,saving:2000,etc:0});localStorage.ledgerPlanItems=JSON.stringify(plans);localStorage.ledgerActivity=JSON.stringify(entries);
    },{plans,entries});
    const page=await context.newPage(),errors=[],dialogs=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>{dialogs.push(dialog.message());dialog.accept();});
-   await page.goto(base+'/ledger.html');const preview=page.locator('#activityImportText'),button=page.locator('#importActivityBtn'),matches=page.locator('#activityImportMatches'),status=page.locator('#activityImportStatus');
+   await page.goto(base+'/ledger.html');await page.locator("#transferTools > summary").click();const preview=page.locator('#activityImportText'),button=page.locator('#importActivityBtn'),matches=page.locator('#activityImportMatches'),status=page.locator('#activityImportStatus');
    assert.match(await page.locator('#activityImportBudgetHints').textContent(),/장보기 > 식료품·마트, 편의점·간식/);assert.ok(!(await page.locator('#activityImportBudgetHints').textContent()).includes('삭제된 항목'));
    const text='11/5/2026\n- 25 EE 장보기 > 식료품·마트 | 우유, 계란\n- 10 EE 장보기 | 기타 구매\n+ 50 UI 생일 선물 | 가족';
    await preview.fill(text);assert.equal(await button.isEnabled(),true);assert.equal(await matches.locator('.activity-import-match').count(),3);
@@ -28,7 +28,8 @@ const entries=[{id:'existing',date:'2026-11-01',type:'expense',sourceType:'expec
    await preview.fill(text);
    for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'preview overflow '+width);}
    // Two immediate clicks must not import the same file twice while awaiting the local lock.
-   await Promise.all([page.waitForEvent('load'),page.evaluate(()=>{document.getElementById('importActivityBtn').click();document.getElementById('importActivityBtn').click();})]);
+   await page.evaluate(()=>{document.getElementById('importActivityBtn').click();document.getElementById('importActivityBtn').click();});
+   await page.waitForFunction(()=>!activityImportBusy);assert.match(await status.textContent(),/Imported 3/);
    await page.locator('#activityImportText').waitFor();
    const after=await page.evaluate(()=>({entries:JSON.parse(localStorage.ledgerActivity),plans:localStorage.ledgerPlanItems,balances:localStorage.ledgerBalances}));
    assert.equal(after.entries.length,4);assert.deepEqual(after.entries.find(row=>row.id==='existing'),before.entries[0]);assert.equal(after.plans,before.plans);assert.equal(after.balances,before.balances);assert.equal(dialogs.length,1);
@@ -42,7 +43,7 @@ const entries=[{id:'existing',date:'2026-11-01',type:'expense',sourceType:'expec
    // Change storage without updating the preview: the save-time guard must still reject it.
    await page.evaluate(()=>{const plans=JSON.parse(localStorage.ledgerPlanItems);plans[0].subcategories[0].deleted=true;localStorage.ledgerPlanItems=JSON.stringify(plans);});
    await button.click();await page.waitForFunction(()=>!activityImportBusy);assert.match(await status.textContent(),/하위 분류가 변경/);assert.equal(await matches.locator('.activity-import-match').count(),0);assert.equal(await page.evaluate(()=>JSON.parse(localStorage.ledgerActivity).length),4);
-   assert.deepEqual(errors,[]);console.log(name+': TXT preview, exact child IDs, legacy/unclassified, invalid-line atomicity, double-click guard, totals, Excel, reload and stale-child rejection PASS');
+   assert.deepEqual(errors,[]);console.log(name+': TXT preview, exact child IDs, legacy/unclassified, invalid-line atomicity, double-click guard, totals, Excel, no reload and stale-child rejection PASS');
   }finally{await browser.close();}
  }
 })().catch(error=>{console.error(error);process.exit(1)});

@@ -18,7 +18,9 @@ Deletion is represented by a `deleted: true` historical record, rather than eras
 
 Budget Progress retains spending from deleted EE categories, marked as deleted, without inventing an active budget allowance. Transactions lacking child assignments remain under 미분류 with no assigned budget. Parent and child spending are never counted as two separate expenses. New transactions cannot select deleted parents or children; an existing historical transaction may keep its unchanged assignment or be moved manually. FE/EI calculations are unchanged.
 
-Fixed expense parents can also be deleted after confirmation. They retain their original IDs and metadata in a `deleted: true`, zero-budget historical record; their transactions are never removed or rewritten, and they are excluded from active budget lists and new-transaction options. Income-parent deletion safeguards remain unchanged. Fixed deletion uses the same revision fence and local Web Lock as EE deletion.
+Fixed expense parents can also be deleted after confirmation. They retain their original IDs and metadata in a `deleted: true` historical record; their transactions are never removed or rewritten, and they are excluded from active budget lists and new-transaction options. Income-parent deletion safeguards remain unchanged. Fixed deletion uses the same revision fence and local Web Lock as EE deletion.
+
+New fixed and expected deletions record an Edmonton deletion date. Earlier report periods keep their original allowance; a period starting on or after the deletion date does not include it. For a mid-month deletion, the current monthly report retains its allowance and the following month excludes it. This applies to expected subcategories as well. Legacy deletions without an effective date are unchanged.
 
 ## Concurrency and Security
 
@@ -32,7 +34,7 @@ Budget Progress details start closed and open only when the Expected Expense row
 
 Excel files use safe short names such as `26.10.15-26.11.02.xlsx`. Slashes cannot be used portably in filenames, so dots separate year/month/day. Start-inclusive/end-exclusive date semantics, original columns, shared amounts and Summary totals remain unchanged. Export errors appear in Korean in red; success messages are green. Deleted-category labels remain available in historical exports.
 
-The exchange panel and its history screen have been removed from the ledger. Their old saved data is not deleted, no exchange-history listener is started, and rates are no longer fetched on ledger initialization.
+The exchange panel, rate fetching, and history code have been removed from the ledger. Old saved exchange data is not queried or deleted.
 
 ## Validation
 
