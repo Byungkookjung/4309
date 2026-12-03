@@ -117,9 +117,16 @@
 #taskEditor #saveTask{width:auto;min-height:44px;padding:8px 16px;flex:none}
 #taskEditor input,#taskEditor select{box-sizing:border-box;min-width:0;max-width:100%}
 
-/* Reserve the same rows for empty, pending and completed dates. */
-.planner-grid button{display:grid;grid-template-rows:24px 20px;justify-items:center;align-content:center;gap:2px;min-height:62px;padding:6px 1px}
+/* Align dates within each week while long titles stay inside their own cells. */
+.planner-grid button{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:24px auto;justify-items:center;align-content:start;gap:3px;min-height:58px;padding:5px 2px}
 .calendar-date-number{line-height:24px}
+.calendar-task-preview{display:grid;gap:2px;width:100%;min-width:0}
+.calendar-task-chip{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;padding:0 2px;border-radius:3px;background:#edf2df;background:color-mix(in srgb,var(--category-color) 23%,#f5f8ee);color:#263923;color:color-mix(in srgb,var(--category-color) 22%,#253620);font-size:10px;font-weight:750;line-height:15px}
+@media(max-width:379px){
+    .planner-calendar{padding-inline:8px}
+    .planner-grid{gap:3px}
+    .calendar-task-chip:nth-child(n+4){display:none}
+}
 .calendar-task-status{display:inline-flex;align-items:center;justify-content:center;min-width:20px;max-width:100%;height:20px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#edf2df;color:#4b6835;font-size:12px;font-weight:900;line-height:20px;font-variant-numeric:tabular-nums}
 .calendar-task-status.is-complete{background:#dcebc4;color:#47672f;border-radius:50%;font-size:14px}
 .calendar-key .key-complete{color:#47672f}
