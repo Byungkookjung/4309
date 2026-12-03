@@ -19,6 +19,7 @@
       "**/.*",
       "**/*.log",
       "ios/**",
+      "scriptable/**",
       "tests/**"
     ],
     "headers": [
