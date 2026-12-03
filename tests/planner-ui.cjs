@@ -2,8 +2,21 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright');con
 const base=process.env.MOBILE_TEST_URL||'http://localhost:8000';
 const mock=`
 window.store={personalTasks:{},personalRoutines:{},personalRoutineChecks:{},personalCategories:{}};window.failWrites=false;let sequence=0;const listeners={};
-function emit(name){for(const cb of listeners[name]||[])cb({docs:Object.entries(store[name]).map(([id,data])=>({id,data:()=>data}))})}
-function collection(name){if(!Object.hasOwn(store,name))throw Error('Unexpected collection');return {onSnapshot(cb){(listeners[name]||=[]).push(cb);queueMicrotask(()=>emit(name));return()=>listeners[name]=listeners[name].filter(x=>x!==cb)},doc(id='id'+(++sequence)){return {id,async set(data){if(failWrites)throw Error('denied');store[name][id]=data;emit(name)},async update(data){if(failWrites)throw Error('denied');store[name][id]={...store[name][id],...data};emit(name)},async delete(){if(failWrites)throw Error('denied');delete store[name][id];emit(name)}}}}}
+window.queryLog=[];
+function emit(name){for(const listener of listeners[name]||[])listener.run()}
+function collection(name,filters=[]){if(!Object.hasOwn(store,name))throw Error('Unexpected collection');return {
+ where(field,op,value){return collection(name,[...filters,[field,op,value]])},
+ onSnapshot(cb){
+  const dated=['personalTasks','personalRoutineChecks'].includes(name);
+  if(dated&&filters.length!==2)throw Error('Unexpected unbounded Todo query');
+  queryLog.push({name,filters,active:true});const query=queryLog.at(-1);
+  const listener={run(){cb({docs:Object.entries(store[name]).filter(([,data])=>filters.every(([field,op,value])=>typeof data[field]==='string'&&(op==='>='?data[field]>=value:op==='<'&&data[field]<value))).map(([id,data])=>({id,data:()=>data}))})}};
+  (listeners[name]||=[]).push(listener);queueMicrotask(()=>{if(query.active)listener.run()});
+  return()=>{query.active=false;listeners[name]=listeners[name].filter(x=>x!==listener)}
+ },
+ doc(id='id'+(++sequence)){return {id,async set(data){if(failWrites)throw Error('denied');store[name][id]=data;emit(name)},async update(data){if(failWrites)throw Error('denied');store[name][id]={...store[name][id],...data};emit(name)},async delete(){if(failWrites)throw Error('denied');delete store[name][id];emit(name)}}
+ }}
+}
 window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid:'test-only'})},async signOut(){authCallback(null)}},signInWithGoogle:async()=>authCallback({uid:'test-only'}),db:{batch(){const ops=[];return{set(ref,data){ops.push(()=>ref.set(data))},delete(ref){ops.push(()=>ref.delete())},async commit(){if(failWrites)throw Error('denied');for(const op of ops)await op()}}},collection(name){if(name!=='users')throw Error('wrong root');return{doc(id){if(id!=='test-only')throw Error('wrong user');return{collection}}}}}};
 `;
 (async()=>{for(const [name,type] of [['Chrome',chromium],['WebKit',webkit]]){

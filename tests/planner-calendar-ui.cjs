@@ -2,8 +2,21 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
 const mock=`
 window.store={personalTasks:{},personalRoutines:{},personalRoutineChecks:{},personalCategories:{}};window.failWrites=false;let sequence=0;const listeners={};
-function emit(name){for(const cb of listeners[name]||[])cb({docs:Object.entries(store[name]).map(([id,data])=>({id,data:()=>data}))})}
-function collection(name){if(!Object.hasOwn(store,name))throw Error('Unexpected collection');return {onSnapshot(cb){(listeners[name]||=[]).push(cb);queueMicrotask(()=>emit(name));return()=>listeners[name]=listeners[name].filter(x=>x!==cb)},doc(id='id'+(++sequence)){return {id,async set(data){if(failWrites)throw Error('denied');store[name][id]=data;emit(name)},async update(data){if(failWrites)throw Error('denied');store[name][id]={...store[name][id],...data};emit(name)},async delete(){if(failWrites)throw Error('denied');delete store[name][id];emit(name)}}}}}
+window.queryLog=[];
+function emit(name){for(const listener of listeners[name]||[])listener.run()}
+function collection(name,filters=[]){if(!Object.hasOwn(store,name))throw Error('Unexpected collection');return {
+ where(field,op,value){return collection(name,[...filters,[field,op,value]])},
+ onSnapshot(cb){
+  const dated=['personalTasks','personalRoutineChecks'].includes(name);
+  if(dated&&filters.length!==2)throw Error('Unexpected unbounded Todo query');
+  queryLog.push({name,filters,active:true});const query=queryLog.at(-1);
+  const listener={run(){cb({docs:Object.entries(store[name]).filter(([,data])=>filters.every(([field,op,value])=>typeof data[field]==='string'&&(op==='>='?data[field]>=value:op==='<'&&data[field]<value))).map(([id,data])=>({id,data:()=>data}))})}};
+  (listeners[name]||=[]).push(listener);queueMicrotask(()=>{if(query.active)listener.run()});
+  return()=>{query.active=false;listeners[name]=listeners[name].filter(x=>x!==listener)}
+ },
+ doc(id='id'+(++sequence)){return {id,async set(data){if(failWrites)throw Error('denied');store[name][id]=data;emit(name)},async update(data){if(failWrites)throw Error('denied');store[name][id]={...store[name][id],...data};emit(name)},async delete(){if(failWrites)throw Error('denied');delete store[name][id];emit(name)}}
+ }}
+}
 window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid:'test-only'})},async signOut(){authCallback(null)}},signInWithGoogle:async()=>authCallback({uid:'test-only'}),db:{batch(){const ops=[];return{set(ref,data){ops.push(()=>ref.set(data))},delete(ref){ops.push(()=>ref.delete())},async commit(){if(failWrites)throw Error('denied');for(const op of ops)await op()}}},collection(name){if(name!=='users')throw Error('wrong root');return{doc(id){if(id!=='test-only')throw Error('wrong user');return{collection}}}}}};
 `;
 
@@ -32,6 +45,7 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
  assert.equal(await cell('24').locator('.calendar-task-status').textContent(),'12');
  assert.match(await cell('20').getAttribute('aria-label'),/2 tasks remaining/);
  await cell('20').click();
+ assert.equal(await page.evaluate(()=>queryLog.length),5,'selecting a day in the same month does not start queries');
  assert.equal(await cell('19').getAttribute('aria-current'),'date');assert.equal(await cell('19').getAttribute('aria-pressed'),'false');
  assert.equal(await cell('20').getAttribute('aria-pressed'),'true');assert.equal(await cell('20').getAttribute('aria-current'),null);
  assert.equal(await cell('19').locator('.calendar-date-number').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(88, 123, 56)');
@@ -48,5 +62,32 @@ window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.authCallback=cb;cb({uid
   assert.equal(await page.locator('.calendar-task-status').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
  }
  await page.setViewportSize({width:390,height:844});await page.locator('.planner-calendar').screenshot({path:'/tmp/planner-counts-'+engine+'.png'});
+ await page.evaluate(()=>{
+  store.personalTasks.november={title:'November task',date:'2026-11-01',completed:false};
+  store.personalRoutines.moved={title:'Moved in',startDate:'2026-09-30',frequency:'yearly'};
+  store.personalRoutines.inside={title:'Moved within',startDate:'2026-10-01',frequency:'yearly'};
+  store.personalRoutines.out={title:'Moved out',startDate:'2026-10-01',frequency:'yearly'};
+  store.personalRoutineChecks={
+   in:{routineId:'moved',date:'2026-09-30',movedDate:'2026-10-01',completed:true},
+   inside:{routineId:'inside',date:'2026-10-01',movedDate:'2026-10-02',completed:true},
+   out:{routineId:'out',date:'2026-10-01',movedDate:'2026-11-01',completed:false}
+  };
+  for(const name of ['personalTasks','personalRoutines','personalRoutineChecks'])emit(name);
+ });
+ await cell('01').click();
+ assert.deepEqual(await page.locator('#taskList .task-title-label').allTextContents(),['Moved inRepeating routine']);
+ assert.equal(await page.locator('#taskList .task-item.done').count(),1);
+ await cell('02').click();
+ assert.equal(await page.locator('#taskList .task-item.done').count(),1,'a check matching both queries is not duplicated');
+ await page.locator('#nextMonth').click();
+ await page.waitForFunction(()=>!document.querySelector('#addTask').disabled);
+ assert.equal(await page.locator('#taskList .task-item').count(),2);
+ assert.equal(await page.getByRole('button',{name:'Task options: Moved out',exact:true}).count(),1);
+ const active=await page.evaluate(()=>queryLog.filter(query=>query.active&&query.filters.length));
+ assert.deepEqual(active.map(({name,filters})=>[name,...filters.flat()]),[
+  ['personalTasks','date','>=','2026-11-01','date','<','2026-12-01'],
+  ['personalRoutineChecks','date','>=','2026-11-01','date','<','2026-12-01'],
+  ['personalRoutineChecks','movedDate','>=','2026-11-01','movedDate','<','2026-12-01']
+ ]);
  console.log(engine,'remaining counts, completed badge, empty dates, routines and responsive layout PASS');await browser.close();
 }})().catch(e=>{console.error(e);process.exit(1)});

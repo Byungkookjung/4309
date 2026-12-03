@@ -4,11 +4,13 @@
     let selected = MobileModel.dayKey(new Date()), month = selected.slice(0,7);
     window.addEventListener('pageshow', event => {
         if (event.persisted && new URLSearchParams(location.search).get('date') === 'today') {
-            selected = MobileModel.dayKey(new Date()); month = selected.slice(0,7); render();
+            showDay(MobileModel.dayKey(new Date()));
         }
     });
-    let user = null, owner = null, tasks = [], routines = [], checks = [], unsub = [];
+    let owner = null, tasks = [], routines = [], checks = [], unsub = [], monthUnsub = [];
     let ready = false, busy = false, epoch = 0, editing = null;
+    let watchedMonth='',monthEpoch=0;
+    const loaded=new Set(),failed=new Set();
     const inlineGroups=new Map();
     let inlineQueue=[], inlineDraining=false;
     function openInline(categoryId=defaultCategory().id){
@@ -94,7 +96,7 @@
             const original=item.occurrenceDate||item.date;
             return ref.collection('personalRoutineChecks').doc(item.id+'_'+original).set({routineId:item.id,date:original,movedDate:date,scheduleVersion:Number(item.scheduleVersion||0),completed:!!item.completed});
         });
-        if(saved&&request===epoch){taskMenu.close();selected=date;month=date.slice(0,7);render();}
+        if(saved&&request===epoch){taskMenu.close();showDay(date);}
     }
     $('menuTomorrow').onclick=()=>{
         if(!menuItem)return;
@@ -350,7 +352,7 @@
         if(!title||title.length>200||!model.validDate(date)){$('editorError').textContent='Enter a title and a valid date.';return;}
         if(editing.kind==='routine'&&((['weekly','biweekly'].includes(frequency)&&!weekdays.length)||(frequency==='monthly'&&!monthly.length)||(endDate&&(!model.validDate(endDate)||endDate<date)))){$('editorError').textContent='Choose repeat days and an end date on or after the start date.';return;}
         const {kind,id,sourceTask}=editing, request=epoch;
-        const payload=kind==='routine'?{title,startDate:date,weekdays}:{title,date,completed:tasks.find(t=>t.id===id)?.completed===true};
+        const payload=kind==='routine'?{title,startDate:date,weekdays}:{title,date};
         if(kind==='routine')Object.assign(payload,{frequency,endDate,monthDays:monthly.filter(day=>day!=='last').map(Number),lastDay:monthly.includes('last')});
         payload.categoryId=$('taskCategory').value;
         if(kind==='routine'&&id){
@@ -369,11 +371,45 @@
             }
             return id?collection.doc(id).update(payload):collection.doc().set(payload);
         });
-        if(saved&&request===epoch){dialog.close();selected=date;month=date.slice(0,7);render();}
+        if(saved&&request===epoch){dialog.close();showDay(date);}
     };
     $('closeEditor').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
     $('addTask').onclick=()=>openEditor('task');$('addRoutine').onclick=()=>openEditor('routine');
-    function move(offset){const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+offset);if(d.getUTCFullYear()<1900||d.getUTCFullYear()>2199)return;month=d.toISOString().slice(0,7);selected=month+'-01';render();}
+    function showDay(date){
+        selected=date;month=date.slice(0,7);watchMonth();render();
+    }
+    function move(offset){const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+offset);if(d.getUTCFullYear()<1900||d.getUTCFullYear()>2199)return;showDay(d.toISOString().slice(0,10));}
+    function updateReadiness(){
+        ready=!!owner&&loaded.size===5&&!failed.size;
+        $('plannerStatus').textContent=failed.size?'Could not load plans. Reopen online to retry.':ready?'Your plans · Private':'Loading your plans...';
+    }
+    function listen(query,key,stops,isCurrent,apply){
+        stops.push(query.onSnapshot(snapshot=>{
+            if(!isCurrent())return;
+            apply(snapshot.docs.map(doc=>({...doc.data(),id:doc.id})));
+            loaded.add(key);failed.delete(key);updateReadiness();render();
+        },()=>{
+            if(!isCurrent())return;
+            failed.add(key);updateReadiness();render();
+        }));
+    }
+    function watchMonth(){
+        if(!owner||watchedMonth===month)return;
+        const request=++monthEpoch;watchedMonth=month;
+        monthUnsub.forEach(stop=>stop());monthUnsub=[];
+        tasks=[];checks=[];
+        const from=month+'-01',next=new Date(from+'T12:00:00Z');next.setUTCMonth(next.getUTCMonth()+1);
+        const to=next.toISOString().slice(0,10),checkRows=[[],[]];
+        for(const [index,[name,field]] of model.datedCollections.entries()){
+            loaded.delete(index);failed.delete(index);
+            const query=owner.collection(name).where(field,'>=',from).where(field,'<',to);
+            listen(query,index,monthUnsub,()=>request===monthEpoch,rows=>{
+                if(index===0){tasks=rows;return;}
+                checkRows[index-1]=rows;checks=model.mergeChecks(...checkRows);
+            });
+        }
+        updateReadiness();
+    }
     $('previousMonth').onclick=()=>move(-1);$('nextMonth').onclick=()=>move(1);render();
     await window.mobileAuthReady;const auth=window.__ledgerAuth;
     if(!auth?.auth){$('plannerSignIn').disabled=true;$('plannerStatus').textContent='Connect to the internet to sign in.';return;}
@@ -381,17 +417,15 @@
     $('plannerSignOut').onclick=async()=>{if(!window.confirm('로그아웃할까요?'))return;try{await auth.auth.signOut();}catch(_){$('plannerStatus').textContent='Sign-out failed. Please retry.';}};
     auth.auth.onAuthStateChanged(account=>{
         taskMenu.close();menuItem=null;taskMenu.querySelectorAll('button').forEach(b=>b.disabled=false);
-        ++epoch;inlineQueue=[];inlineGroups.clear();$('taskList').replaceChildren();const request=epoch;unsub.forEach(stop=>stop());unsub=[];user=account;owner=null;tasks=[];routines=[];checks=[];categories=[];ready=false;busy=false;editing=null;dialog.close();categoryDialog.close();$('saveTask').disabled=$('saveCategory').disabled=false;
+        ++epoch;++monthEpoch;watchedMonth='';loaded.clear();failed.clear();
+        inlineQueue=[];inlineGroups.clear();$('taskList').replaceChildren();const request=epoch;
+        [...unsub,...monthUnsub].forEach(stop=>stop());unsub=[];monthUnsub=[];
+        owner=null;tasks=[];routines=[];checks=[];categories=[];ready=false;busy=false;editing=null;dialog.close();categoryDialog.close();$('saveTask').disabled=$('saveCategory').disabled=false;
         $('plannerLogin').hidden=!!account;$('plannerSignOut').hidden=!account;$('plannerStatus').textContent=account?'Loading your plans...':'Only you can see your plans.';render();if(!account)return;
-        owner=auth.db.collection('users').doc(account.uid);const loaded=new Set(),failed=new Set();
-        for(const name of ['personalTasks','personalRoutines','personalRoutineChecks','personalCategories']){
-            unsub.push(owner.collection(name).onSnapshot(snapshot=>{
-                if(request!==epoch)return;
-                const rows=snapshot.docs.map(doc=>({...doc.data(),id:doc.id}));
-                if(name==='personalTasks')tasks=rows;else if(name==='personalRoutines')routines=rows;else if(name==='personalCategories')categories=rows;else checks=rows;
-                loaded.add(name);failed.delete(name);ready=loaded.size===4&&!failed.size;$('plannerStatus').textContent=failed.size?'Could not load plans. Reopen online to retry.':ready?'Your plans · Private':'Loading your plans...';render();
-            },()=>{if(request===epoch){failed.add(name);ready=false;$('plannerStatus').textContent='Could not load plans. Reopen online to retry.';render();}}));
-        }
+        owner=auth.db.collection('users').doc(account.uid);
+        listen(owner.collection('personalRoutines'),'routines',unsub,()=>request===epoch,rows=>{routines=rows;});
+        listen(owner.collection('personalCategories'),'categories',unsub,()=>request===epoch,rows=>{categories=rows;});
+        watchMonth();
     });
     if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{});
 })();

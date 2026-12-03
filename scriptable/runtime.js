@@ -65,19 +65,22 @@ async function sync(kind){
     save(CREDENTIALS,{...account,refreshToken:token.refresh_token});
     const base='https://firestore.googleapis.com/v1/projects/todo-ledger/databases/(default)/documents/users/'+encodeURIComponent(account.uid);
     const get=url=>requestJSON(url,token.id_token);
-    const financeNow=isFinance(kind)?new Date():null;
+    const rangeNow=isFinance(kind)||contentKind(kind)==='todo'?new Date():null;
+    const listByDate=async(collectionId,fieldPath,start,end)=>{
+        const filter=(op,stringValue)=>({fieldFilter:{field:{fieldPath},op,value:{stringValue}}});
+        const query={structuredQuery:{from:[{collectionId}],where:{compositeFilter:{op:'AND',filters:[filter('GREATER_THAN_OR_EQUAL',start),filter('LESS_THAN',end)]}}}};
+        const rows=await requestJSON(base+':runQuery',token.id_token,JSON.stringify(query),'application/json');
+        if(!Array.isArray(rows)||rows.some(row=>row.error))throw Error('network');
+        return rows.filter(row=>row.document).map(({document})=>({...Core.fields(document.fields),id:decodeURIComponent(document.name.split('/').pop())}));
+    };
     let data={};
     if(isFinance(kind)){
-        const {start,end}=MobileModel.monthRange(financeNow);
-        const dateFilter=(op,stringValue)=>({fieldFilter:{field:{fieldPath:'date'},op,value:{stringValue}}});
-        const query={structuredQuery:{from:[{collectionId:'ledgerEntries'}],where:{compositeFilter:{op:'AND',filters:[dateFilter('GREATER_THAN_OR_EQUAL',start),dateFilter('LESS_THAN',end)]}}}};
-        const [rows,budgets]=await Promise.all([
-            requestJSON(base+':runQuery',token.id_token,JSON.stringify(query),'application/json'),
+        const {start,end}=MobileModel.monthRange(rangeNow);
+        [data.entries,data.budgets]=await Promise.all([
+            listByDate('ledgerEntries','date',start,end),
             Core.list(get,base,'ledgerPlanItems')
         ]);
-        if(!Array.isArray(rows)||rows.some(row=>row.error)||MobileModel.monthRange().start!==start)throw Error('network');
-        data.entries=rows.filter(row=>row.document).map(row=>Core.fields(row.document.fields));
-        data.budgets=budgets;
+        if(MobileModel.monthRange().start!==start)throw Error('network');
     }
     if(contentKind(kind)==='work'){
         const profileRequest=new Request(base+'/weeklyWorkMeta/jobs');profileRequest.timeoutInterval=12;profileRequest.headers={Authorization:'Bearer '+token.id_token};
@@ -96,12 +99,18 @@ async function sync(kind){
         }
     }
     if(contentKind(kind)==='todo'){
-        [data.tasks,data.routines,data.checks,data.categories]=await Promise.all(
-            ['personalTasks','personalRoutines','personalRoutineChecks','personalCategories'].map(name=>Core.list(get,base,name))
-        );
+        const day=MobileModel.dayKey(rangeNow);
+        const {start,end}=kind==='todo-today'?{start:day,end:MobileModel.nextDay(day)}:MobileModel.monthRange(rangeNow);
+        const [tasks,byOriginal,byDestination,routines,categories]=await Promise.all([
+            ...PlannerModel.datedCollections.map(([name,field])=>listByDate(name,field,start,end)),
+            Core.list(get,base,'personalRoutines'),
+            Core.list(get,base,'personalCategories')
+        ]);
+        if(MobileModel.dayKey(new Date())!==day)throw Error('network');
+        data={tasks,routines,categories,checks:PlannerModel.mergeChecks(byOriginal,byDestination)};
     }
     if(read(CREDENTIALS)?.connectionID!==account.connectionID)throw Error('auth');
-    const now=financeNow||new Date(),day=MobileModel.dayKey(now),rows=isCalendar(kind)||isFinance(kind)?[]:Core.today(WorkWidgetData,PlannerModel,day,data,kind);
+    const now=rangeNow||new Date(),day=MobileModel.dayKey(now),rows=isCalendar(kind)||isFinance(kind)?[]:Core.today(WorkWidgetData,PlannerModel,day,data,kind);
     const finance=isFinance(kind)?MobileBudget.summarize(data.budgets,data.entries,now):null;
     const snapshot={layoutVersion:2,uid:account.uid,day,rows:rows.slice(0,50),total:rows.length,updated:Date.now(),...(finance?{finance}:{}),...(isCalendar(kind)?{calendar:Core.month(WorkWidgetData,PlannerModel,day,data,contentKind(kind),kind.split('-')[1])}:{})};
     if(kind==='todo-today'){
