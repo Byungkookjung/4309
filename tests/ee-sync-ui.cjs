@@ -7,7 +7,7 @@ function fakeAuth(){
  const snap=path=>({id:path.split('/').at(-1),exists:Object.hasOwn(read(),path),data:()=>read()[path]});
  function ref(path){
   if(!path.startsWith('users/owner')&&path!=='users')throw Error('Wrong account path');
-  const object={path,id:path.split('/').at(-1),doc:id=>ref(path+'/'+id),collection:id=>ref(path+'/'+id),orderBy:()=>object,limit:()=>object,
+  const object={path,id:path.split('/').at(-1),doc:id=>ref(path+'/'+id),collection:id=>ref(path+'/'+id),where:()=>object,orderBy:()=>object,limit:()=>object,
    async get(){if(window.__eeFailServerReads)throw Object.assign(Error('server read failed'),{code:'permission-denied'});return path.split('/').length%2===0?snap(path):{docs:Object.keys(read()).filter(key=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1).map(snap)};},
    onSnapshot(callback){watchers.set(path,callback);queueMicrotask(async()=>callback(await object.get()));return ()=>watchers.delete(path);}};return object;
  }

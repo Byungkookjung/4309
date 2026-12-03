@@ -16,12 +16,13 @@ const gate=()=>{let release;const promise=new Promise(resolve=>release=resolve);
   const entry=(id,parent,sourceType='expected')=>({id,date:'2026-11-01',type:sourceType==='income'?'income':'expense',sourceType,linkedPlanItemId:parent,linkedPlanItemLabel:parent,reason:parent,detail:'original',amount:80,isShared:true});
   const exists=async relative=>(await ref(relative).get()).exists;
   for(const type of ['expected','fixed','income']){
-   const parent='save-first-'+type;await seed(parent,type);const read=gate(),resume=gate(),del=store(),normal=del.listEntries;
-   del.listEntries=async()=>{const rows=await normal();read.release();await resume.promise;return rows;};
+   const parent='save-first-'+type;await seed(parent,type);const read=gate(),resume=gate(),del=store();
+   const fence=type==='income'?'listEntries':'listPlans',normal=del[fence];
+   del[fence]=async()=>{const rows=await normal();read.release();await resume.promise;return rows;};
    const deletion=M.deleteRemote(del,[parent]).then(()=>null,error=>error);await read.promise;
    await M.saveRemote(store(),[entry(parent,parent,type)]);resume.release();assert.match((await deletion).message,/changed while deleting/);
    assert.ok(await exists('ledgerPlanItems/'+parent));assert.ok(await exists('ledgerEntries/'+parent));
-   console.log(type+': entry commits after deletion history query; revision fence blocks deletion PASS');
+   console.log(type+': entry commits after deletion preflight; revision fence blocks deletion PASS');
   }
   await seed('delete-first');await M.deleteRemote(store(),['delete-first']);
   await assert.rejects(M.saveRemote(store(),[entry('stale','delete-first')]),/budget was deleted/);assert.equal(await exists('ledgerEntries/stale'),false);

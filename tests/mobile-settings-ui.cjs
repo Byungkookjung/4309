@@ -3,12 +3,12 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),ass
 const base=process.env.MOBILE_TEST_URL||'http://127.0.0.1:8008';
 function remoteFixture(){
  const user={uid:'settings-fixture'};const root='users/'+user.uid;
- window.remoteRows={[root+'/ledgerBalances/main']:{checking:1000,saving:2000,etc:0,metadata:'keep'}};window.remoteWrites=0;const listeners=new Map();
+ window.remoteRows={[root+'/ledgerBalances/main']:{checking:1000,saving:2000,etc:0,metadata:'keep'}};window.remoteWrites=0;window.queryFilters=[];window.failBalanceSave=false;const listeners=new Map();
  const snapshot=path=>({id:path.split('/').pop(),exists:Object.hasOwn(remoteRows,path),data:()=>structuredClone(remoteRows[path])});
  function read(path){if(path.split('/').length%2===0)return snapshot(path);return {docs:Object.keys(remoteRows).filter(key=>key.startsWith(path+'/')&&key.slice(path.length+1).indexOf('/')<0).map(snapshot)};}
- function reference(path){return {path,doc:id=>reference(path+'/'+id),collection:id=>reference(path+'/'+id),orderBy(){return this;},limit(){return this;},async get(){return read(path);},onSnapshot(cb){listeners.set(path,cb);queueMicrotask(()=>cb(read(path)));return ()=>listeners.delete(path);}};}
+ function reference(path){return {path,doc:id=>reference(path+'/'+id),collection:id=>reference(path+'/'+id),where(field,op,value){window.queryFilters.push([path,field,op,value]);return this;},orderBy(){return this;},limit(){return this;},async get(){return read(path);},onSnapshot(cb){listeners.set(path,cb);queueMicrotask(()=>cb(read(path)));return ()=>listeners.delete(path);}};}
  window.emitBalances=patch=>{if(patch)Object.assign(remoteRows[root+'/ledgerBalances/main'],patch);listeners.get(root+'/ledgerBalances/main')(read(root+'/ledgerBalances/main'));};
- window.__ledgerAuth={auth:{currentUser:user},requireAuth:async()=>user,db:{collection:reference,runTransaction:async callback=>{const writes=[];await callback({get:ref=>ref.get(),set:(ref,value)=>writes.push([ref.path,structuredClone(value)])});for(const [path,value] of writes){remoteRows[path]=value;remoteWrites++;}for(const [path] of writes)listeners.get(path)?.(read(path));}}};
+ window.__ledgerAuth={auth:{currentUser:user},requireAuth:async()=>user,db:{collection:reference,runTransaction:async callback=>{if(failBalanceSave)throw Object.assign(Error("Quota exceeded."),{code:"resource-exhausted"});const writes=[];await callback({get:ref=>ref.get(),set:(ref,value)=>writes.push([ref.path,structuredClone(value)])});for(const [path,value] of writes){remoteRows[path]=value;remoteWrites++;}for(const [path] of writes)listeners.get(path)?.(read(path));}}};
 }
 (async()=>{
  for(const [name,engine] of [['Chrome',chromium],['WebKit',webkit]]){
@@ -42,7 +42,29 @@ function remoteFixture(){
    await page.evaluate(()=>emitBalances({checking:999}));await page.locator('#saveBalancesBtn').click();await page.waitForFunction(()=>!balanceSaving);assert.equal(await page.evaluate(()=>remoteWrites),0);assert.ok(dialogs.some(text=>text.includes('다른 화면에서 변경')));assert.equal(await page.locator('#checkingBalance').inputValue(),'1111.11');
    await page.locator('#setupBackBtn').click();await page.locator('#editBalancesBtn').click();assert.equal(await page.locator('#checkingBalance').inputValue(),'999.00');await page.locator('#checkingBalance').fill('2222.22');await page.locator('#saveBalancesBtn').click();await page.waitForFunction(()=>!balanceSaving);
    assert.equal(await page.evaluate(()=>remoteRows['users/settings-fixture/ledgerBalances/main'].checking),2222.22);assert.equal(await page.evaluate(()=>remoteRows['users/settings-fixture/ledgerBalances/main'].metadata),'keep');assert.equal(await page.evaluate(()=>Object.keys(remoteRows).filter(path=>path.includes('/ledgerBalanceHistory/')).length),1);assert.equal(await page.locator('#dashboardSection').isVisible(),true);assert.deepEqual(errors,[]);
-   console.log(name+': mobile balance edit/cancel/persistence, native shared checkmark, fixed deletion/history, reconnect draft and atomic remote balance/history save PASS');
+   await page.locator('#editBalancesBtn').click();await page.locator('#checkingBalance').fill('3333.33');
+   await page.evaluate(()=>failBalanceSave=true);await page.locator('#saveBalancesBtn').click();
+   await page.getByRole('status').filter({hasText:'Firestore 사용 한도'}).waitFor();
+   assert.equal(await page.locator('#checkingBalance').inputValue(),'3333.33');
+   assert.equal(await page.evaluate(()=>remoteWrites),2,'quota error leaves saved balances and history untouched');
+   await page.evaluate(()=>failBalanceSave=false);await page.locator('#checkingBalance').press('Enter');
+   await page.locator('#dashboardSection').waitFor();
+   assert.equal(await page.evaluate(()=>remoteRows['users/settings-fixture/ledgerBalances/main'].checking),3333.33);
+   await page.locator('#editBalancesBtn').click();await page.locator('#saveBalancesBtn').click();await page.locator('#dashboardSection').waitFor();
+   assert.equal(await page.evaluate(()=>remoteWrites),4,'unchanged balances do not write or add history');
+   await page.clock.setFixedTime(new Date(2026,11,3,12));
+   await page.reload();await page.locator('#dashboardSection').waitFor();
+   const filters=()=>page.evaluate(()=>queryFilters.map(([,field,op,value])=>[field,op,value]));
+   const bounds=(from,to)=>[['date','>=',from],['date','<',to]];
+   const month=bounds('2026-12-01','2027-01-01'),week=bounds('2026-11-30','2026-12-07'),year=bounds('2026-01-01','2027-01-01');
+   assert.deepEqual(await filters(),month);
+   await page.locator('[data-range="week"]').click();
+   await page.locator('[data-range="year"]').click();
+   await page.locator('.activity-month-btn[data-month="12"]').click();
+   await page.locator('.activity-month-btn[data-month="12"]').click();
+   assert.deepEqual(await filters(),[...month,...week,...year,...month]);
+   assert.deepEqual(errors,[]);
+   console.log(name+': mobile balance editing and history, fixed deletion safety, and exact month/week/year query bounds PASS');
   }finally{await browser.close();}
  }
 })().catch(error=>{console.error(error);process.exit(1)});

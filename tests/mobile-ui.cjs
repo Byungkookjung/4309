@@ -10,7 +10,7 @@ const baseURL=process.env.MOBILE_TEST_URL || 'http://localhost:8000';
  window.testFail=false;window.testUser={uid:'fixture'};window.callback=null;
  window.__ledgerAuth={auth:{onAuthStateChanged(cb){window.callback=cb;cb(null)},async signOut(){callback(null)}},
  async signInWithGoogle(){callback(testUser)},db:{collection(){return{doc(){return{collection(name){return{
- async get(){if(testFail)throw Error('offline'); const date=MobileModel.dayKey(new Date());return {docs:(name==='ledgerEntries'?[{date,type:'expense',amount:1505.32},{date,type:'income',amount:0}]:name.startsWith('weeklyWorkShifts')?[{date,checkIn:'00:00',checkOut:'23:59'}]:[]).map(data=>({data:()=>data}))}},
+ where(){return this},async get(){if(testFail)throw Error('offline'); const date=MobileModel.dayKey(new Date());return {docs:(name==='ledgerEntries'?[{date,type:'expense',amount:1505.32},{date,type:'income',amount:0}]:name.startsWith('weeklyWorkShifts')?[{date,checkIn:'00:00',checkOut:'23:59'}]:[]).map(data=>({data:()=>data}))}},
  doc(id){return{async get(){if(testFail)throw Error('offline');return{exists:true,data:()=>id==='jobs'?{version:1,jobs:WorkProfile.legacy}:{hourlyRate:17}}}}}
  }}}}}}}};` }));
  await page.goto(baseURL + '/mobile/');await page.locator('#preview').click();

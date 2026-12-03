@@ -187,6 +187,12 @@ const MobileModel=(()=>{const module={exports:{}};
         const date = new Date(key + 'T12:00:00Z'); date.setUTCDate(date.getUTCDate() + offset);
         return date.toISOString().slice(0, 10);
     }
+    function monthRange(now=new Date()) {
+        const start=dayKey(now).slice(0,7)+'-01';
+        const end=new Date(start+'T12:00:00Z');
+        end.setUTCMonth(end.getUTCMonth()+1);
+        return {start,end:end.toISOString().slice(0,10)};
+    }
     function instant(key, time = '00:00') {
         const cacheKey = key + ' ' + time;
         if (instants.has(cacheKey)) return instants.get(cacheKey);
@@ -242,7 +248,7 @@ const MobileModel=(()=>{const module={exports:{}};
         const total = Math.max(0, Math.ceil(seconds));
         return `${Math.floor(total / 3600)}:${String(Math.floor(total / 60) % 60).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
     }
-    const api = { zone, dayKey, nextDay, instant, summarize, duration };
+    const api = { zone, dayKey, nextDay, monthRange, instant, summarize, duration };
     if (typeof module !== 'undefined') module.exports = api; else root.MobileModel = api;
 })(globalThis);
 
@@ -430,9 +436,9 @@ const Core=(()=>{const module={exports:{}};
         });
         return {month:key,period,kind,offset:period==='week'?0:offset,weeks:period==='week'?1:Math.ceil((offset+count)/7),days};
     }
-    function nextRefresh(model,now=new Date()){
+    function nextRefresh(model,now=new Date(),minutes=5){
         const midnight=model.instant(model.nextDay(model.dayKey(now)));
-        return new Date(Math.min(+now+5*60000,midnight+1000));
+        return new Date(Math.min(+now+minutes*60000,midnight+1000));
     }
     const api={decode,fields,list,today,month,nextRefresh};if(typeof module!=='undefined')module.exports=api;else root.ScriptableCore=api;
 })(globalThis);
@@ -699,10 +705,10 @@ async function acceptConnection(){
     forget(PENDING);clearCaches();
     save(CREDENTIALS,{...account,connectionID:UUID.string()});
 }
-async function requestJSON(url,token,body){
+async function requestJSON(url,token,body,contentType='application/x-www-form-urlencoded'){
     const request=new Request(url);request.timeoutInterval=12;
     request.headers=token?{Authorization:'Bearer '+token}:{};
-    if(body){request.method='POST';request.headers['Content-Type']='application/x-www-form-urlencoded';request.body=body;}
+    if(body){request.method='POST';request.headers['Content-Type']=contentType;request.body=body;}
     const text=await request.loadString(),status=request.response.statusCode;
     if(status<200||status>=300)throw Error(status===401||status===403||status===400?'auth':'network');
     return JSON.parse(text);
@@ -714,10 +720,19 @@ async function sync(kind){
     save(CREDENTIALS,{...account,refreshToken:token.refresh_token});
     const base='https://firestore.googleapis.com/v1/projects/todo-ledger/databases/(default)/documents/users/'+encodeURIComponent(account.uid);
     const get=url=>requestJSON(url,token.id_token);
+    const financeNow=isFinance(kind)?new Date():null;
     let data={};
     if(isFinance(kind)){
-        data.entries=await Core.list(get,base,'ledgerEntries');
-        data.budgets=await Core.list(get,base,'ledgerPlanItems');
+        const {start,end}=MobileModel.monthRange(financeNow);
+        const dateFilter=(op,stringValue)=>({fieldFilter:{field:{fieldPath:'date'},op,value:{stringValue}}});
+        const query={structuredQuery:{from:[{collectionId:'ledgerEntries'}],where:{compositeFilter:{op:'AND',filters:[dateFilter('GREATER_THAN_OR_EQUAL',start),dateFilter('LESS_THAN',end)]}}}};
+        const [rows,budgets]=await Promise.all([
+            requestJSON(base+':runQuery',token.id_token,JSON.stringify(query),'application/json'),
+            Core.list(get,base,'ledgerPlanItems')
+        ]);
+        if(!Array.isArray(rows)||rows.some(row=>row.error)||MobileModel.monthRange().start!==start)throw Error('network');
+        data.entries=rows.filter(row=>row.document).map(row=>Core.fields(row.document.fields));
+        data.budgets=budgets;
     }
     if(contentKind(kind)==='work'){
         const profileRequest=new Request(base+'/weeklyWorkMeta/jobs');profileRequest.timeoutInterval=12;profileRequest.headers={Authorization:'Bearer '+token.id_token};
@@ -741,7 +756,7 @@ async function sync(kind){
         );
     }
     if(read(CREDENTIALS)?.connectionID!==account.connectionID)throw Error('auth');
-    const now=new Date(),day=MobileModel.dayKey(now),rows=isCalendar(kind)||isFinance(kind)?[]:Core.today(WorkWidgetData,PlannerModel,day,data,kind);
+    const now=financeNow||new Date(),day=MobileModel.dayKey(now),rows=isCalendar(kind)||isFinance(kind)?[]:Core.today(WorkWidgetData,PlannerModel,day,data,kind);
     const finance=isFinance(kind)?MobileBudget.summarize(data.budgets,data.entries,now):null;
     const snapshot={layoutVersion:2,uid:account.uid,day,rows:rows.slice(0,50),total:rows.length,updated:Date.now(),...(finance?{finance}:{}),...(isCalendar(kind)?{calendar:Core.month(WorkWidgetData,PlannerModel,day,data,contentKind(kind),kind.split('-')[1])}:{})};
     if(kind==='todo-today'){
@@ -762,7 +777,7 @@ function widget(kind,snapshot,error,family=config.widgetFamily||'medium'){
     const gradient=new LinearGradient();gradient.colors=[new Color('#fffef6'),new Color('#edf1d9')];gradient.locations=[0,1];w.backgroundGradient=gradient;
     w.url=isFinance(kind)?BASE+'/ledger.html':BASE+(contentKind(kind)==='work'?'/index.html':'/mobile/planner.html')+'?date=today';
     // Request a refresh just after Edmonton midnight even if the normal interval crosses it.
-    w.refreshAfterDate=Core.nextRefresh(MobileModel);
+    w.refreshAfterDate=Core.nextRefresh(MobileModel,new Date(),isFinance(kind)?30:5);
     if(!MODES.includes(kind)){text(w,'Widget removed',16,'#30422a',true);w.addSpacer(8);text(w,'Use todo-today (Small), budget-month or work-week (Medium), or todo-month (Large).',13,'#69765c').lineLimit=3;return w;}
     if(!allowedSizes(kind).includes(family)){
         text(w,'Widget size',16,'#30422a',true);w.addSpacer(8);

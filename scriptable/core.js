@@ -61,9 +61,9 @@
         });
         return {month:key,period,kind,offset:period==='week'?0:offset,weeks:period==='week'?1:Math.ceil((offset+count)/7),days};
     }
-    function nextRefresh(model,now=new Date()){
+    function nextRefresh(model,now=new Date(),minutes=5){
         const midnight=model.instant(model.nextDay(model.dayKey(now)));
-        return new Date(Math.min(+now+5*60000,midnight+1000));
+        return new Date(Math.min(+now+minutes*60000,midnight+1000));
     }
     const api={decode,fields,list,today,month,nextRefresh};if(typeof module!=='undefined')module.exports=api;else root.ScriptableCore=api;
 })(globalThis);

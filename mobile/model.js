@@ -10,6 +10,12 @@
         const date = new Date(key + 'T12:00:00Z'); date.setUTCDate(date.getUTCDate() + offset);
         return date.toISOString().slice(0, 10);
     }
+    function monthRange(now=new Date()) {
+        const start=dayKey(now).slice(0,7)+'-01';
+        const end=new Date(start+'T12:00:00Z');
+        end.setUTCMonth(end.getUTCMonth()+1);
+        return {start,end:end.toISOString().slice(0,10)};
+    }
     function instant(key, time = '00:00') {
         const cacheKey = key + ' ' + time;
         if (instants.has(cacheKey)) return instants.get(cacheKey);
@@ -65,6 +71,6 @@
         const total = Math.max(0, Math.ceil(seconds));
         return `${Math.floor(total / 3600)}:${String(Math.floor(total / 60) % 60).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
     }
-    const api = { zone, dayKey, nextDay, instant, summarize, duration };
+    const api = { zone, dayKey, nextDay, monthRange, instant, summarize, duration };
     if (typeof module !== 'undefined') module.exports = api; else root.MobileModel = api;
 })(globalThis);

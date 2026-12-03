@@ -50,6 +50,12 @@ test('fixed expense deletion retains parent metadata and historical transaction 
 test('remote fixed deletion writes a tombstone and revision atomically, never deletes history',async()=>{
  const fixed={...parent,type:'fixed',metadata:'keep'},history=[{...record,sourceType:'fixed'}],writes=[],deletes=[];
  const snapshot={id:'p',exists:true,data:()=>({...fixed})},revision={get:async()=>({data:()=>({version:4})})},ref={id:'p'};
- const store={revision,plan:()=>ref,listPlans:async()=>[fixed],listEntries:async()=>history,assertAccount(){},transaction:async fn=>fn({get:async r=>r===revision?{data:()=>({version:4})}:snapshot,set:(r,value)=>writes.push({r,value}),delete:r=>deletes.push(r)})};
+ const store={revision,plan:()=>ref,listPlans:async()=>[fixed],listEntries:async()=>assert.fail('soft deletion does not scan history'),assertAccount(){},transaction:async fn=>fn({get:async r=>r===revision?{data:()=>({version:4})}:snapshot,set:(r,value)=>writes.push({r,value}),delete:r=>deletes.push(r)})};
  await M.deleteRemote(store,['p']);assert.equal(deletes.length,0);assert.equal(writes[0].value.deleted,true);assert.equal(writes[0].value.metadata,'keep');assert.equal(writes[1].value.version,5);assert.equal(history[0].linkedPlanItemId,'p');
+});
+test('quota failures are reported without confusing them with permissions or connectivity',()=>{
+ assert.match(M.storageError({code:'firestore/resource-exhausted'},'fallback'),/사용 한도/);
+ assert.match(M.storageError({code:'unknown',message:'Quota exceeded.'},'fallback'),/사용 한도/);
+ assert.match(M.storageError({code:'permission-denied'},'fallback'),/다시 로그인/);
+ assert.match(M.storageError({code:'unavailable'},'fallback'),/인터넷 연결/);
 });
