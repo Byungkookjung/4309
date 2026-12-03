@@ -77,7 +77,8 @@
             const amount=el('strong',formatCurrency(child.amount),'ee-child-amount'),actions=el('div',undefined,'ee-row-actions');
             actions.append(button('edit',child.label+' 수정',()=>edit(child,row)),button('delete',child.label+' 삭제',async()=>{
                 if(!confirm(`「${child.label}」 하위 분류를 삭제할까요? 기존 거래 내역은 유지됩니다.`))return;
-                try{await commit(model.children(item).map(value=>value.id===child.id?{...value,deleted:true}:value));}catch(error){notify(error);}
+                const deletedOn=model.deletionDay();
+                try{await commit(model.children(item).map(value=>value.id===child.id?{...value,deleted:true,deletedOn}:value));}catch(error){notify(error);}
             }));row.append(info,amount,actions);list.append(row);
         }
         if(!children.length)list.append(el('p','아직 하위 분류가 없어요. 필요한 항목만 추가하세요.','ee-empty'));
@@ -115,15 +116,15 @@
         if(planned!==null&&parent){const bar=el('progress');bar.max=Math.max(planned,actual,1);bar.value=actual;bar.setAttribute('aria-label',row.label+(income?' 수입 달성률':' 예산 사용률'));box.append(bar,el('small',delta+' · '+(ratio===null?'—':(ratio*100).toFixed(0)+'%'),'ee-percent'));}
         return box;
     }
-    function renderProgress(container,entries){
+    function renderProgress(container,entries,periodStart){
         container.replaceChildren();
         for(const parent of planItems.filter(item=>item.type==='expected')){
-            const row=model.breakdown(parent,entries,planItems);
-            if(parent.deleted&&!row.actual)continue;
+            const deleted=model.retired(parent,periodStart),row=model.breakdown(parent,entries,planItems,periodStart);
+            if(deleted&&!row.actual)continue;
             const details=el('details',undefined,'ee-progress-parent');remember(details,collapsedProgress,parent.id);
-            const summary=el('summary');summary.append(metric({...row,planned:parent.deleted?null:row.planned,deleted:parent.deleted},true),icon('chevron'));details.append(summary);
+            const summary=el('summary');summary.append(metric({...row,planned:deleted?null:row.planned,deleted},true),icon('chevron'));details.append(summary);
             const children=el('div',undefined,'ee-progress-children');
-            for(const child of row.children){if((child.deleted||child.archived||child.id==='__unclassified__')&&!child.actual)continue;children.append(metric({...child,planned:parent.deleted||child.deleted?null:child.planned}));}
+            for(const child of row.children){if((child.deleted||child.archived||child.id==='__unclassified__')&&!child.actual)continue;children.append(metric({...child,planned:deleted||child.deleted?null:child.planned}));}
             if(!children.childElementCount)children.append(el('p','이번 기간의 사용 내역이 없어요.','ee-empty'));
             details.append(children);container.append(details);
         }

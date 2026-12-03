@@ -268,6 +268,14 @@ const ExpectedBudget=(()=>{const module={exports:{}};
     const template=definitions.map(([id,label,aliases,children])=>({id:'ee_'+id,label,aliases,amount:children.reduce((sum,row)=>sum+row[1],0),subcategories:children.map(([label,amount],i)=>({id:'ee_'+id+'_'+i,label,amount,archived:false}))}));
     function canonical(label){const match=template.find(item=>[item.label,...item.aliases].some(name=>key(name)===key(label)));return key(match?.label||label);}
     const hierarchical=plan=>plan.type==='expected'&&Array.isArray(plan.subcategories);
+    const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+    function deletionDay(now=new Date()){
+        const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Edmonton',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+        const part=type=>parts.find(value=>value.type===type).value;
+        return part('year')+'-'+part('month')+'-'+part('day');
+    }
+    // A budget remains in reports for periods that began before it was retired.
+    const retired=(item,periodStart)=>!!item.deleted&&!(validDay(periodStart)&&validDay(item.deletedOn)&&periodStart<item.deletedOn);
     function children(plan){
         const seen=new Set(),names=new Set();
         if(plan.subcategories&&(!Array.isArray(plan.subcategories)||plan.subcategories.length>100))throw Error('Use at most 100 subcategories per parent.');
@@ -276,10 +284,14 @@ const ExpectedBudget=(()=>{const module={exports:{}};
             if(!child.archived&&!child.deleted&&names.has(key(child.label)))throw Error('Active subcategory names must be unique within their parent.');
             if(child.id==='__unclassified__'||key(child.label)==='미분류')throw Error('미분류 is reserved for unassigned transactions and has no budget.');
             if(!child.archived&&!child.deleted)names.add(key(child.label));
-            seen.add(child.id);return {id:child.id,label:child.label.trim(),amount:cents(child.amount)/100,archived:child.archived===true,...(child.deleted?{deleted:true}:{})};
+            seen.add(child.id);return {id:child.id,label:child.label.trim(),amount:cents(child.amount)/100,archived:child.archived===true,...(child.deleted?{deleted:true,...(validDay(child.deletedOn)?{deletedOn:child.deletedOn}:{})}:{})};
         });
     }
-    function budget(plan){return plan.deleted?0:hierarchical(plan)?children(plan).filter(child=>!child.archived&&!child.deleted).reduce((sum,child)=>sum+cents(child.amount),0)/100:Number(plan.amount||0);}
+    function budget(plan,periodStart){
+        if(retired(plan,periodStart))return 0;
+        if(hierarchical(plan))return children(plan).filter(child=>!child.archived&&!retired(child,periodStart)).reduce((sum,child)=>sum+cents(child.amount),0)/100;
+        return Number((plan.deleted?plan.previousAmount:plan.amount)||0);
+    }
     function normalize(plan){return hierarchical(plan)?{...plan,subcategories:children(plan),amount:budget(plan)}:{...plan};}
     function resolve(entry,plans){
         if(entry.type!=='expense'||entry.sourceType!=='expected')return null;
@@ -290,20 +302,20 @@ const ExpectedBudget=(()=>{const module={exports:{}};
         return matches.length===1?matches[0]:null;
     }
     function effective(entry){return cents(entry.isShared?Number((Number(entry.amount)/2).toFixed(2)):Number(entry.amount));}
-    function breakdown(plan,entries,plans){
-        const rows=children(plan).map(child=>({...child,planned:plan.deleted||child.archived||child.deleted?0:child.amount,actual:0}));
+    function breakdown(plan,entries,plans,periodStart){
+        const rows=children(plan).map(child=>({...child,deleted:retired(child,periodStart),planned:retired(plan,periodStart)||child.archived||retired(child,periodStart)?0:child.amount,actual:0}));
         const unclassified={id:'__unclassified__',label:'미분류',planned:null,actual:0};let total=0;
         for(const entry of entries){
             if(resolve(entry,plans)?.id!==plan.id)continue;
             const value=effective(entry);total+=value;
             const row=rows.find(child=>child.id===entry.subcategoryId)||unclassified;row.actual+=value;
         }
-        return {id:plan.id,label:plan.label,planned:budget(plan),actual:total/100,children:[...rows,unclassified].map(row=>({...row,actual:row.actual/100}))};
+        return {id:plan.id,label:plan.label,planned:budget(plan,periodStart),actual:total/100,children:[...rows,unclassified].map(row=>({...row,actual:row.actual/100}))};
     }
     function subcategoryLabel(entry,plans){
         if(entry.type!=='expense'||entry.sourceType!=='expected')return '';
         const parent=resolve(entry,plans),child=parent&&children(parent).find(child=>child.id===entry.subcategoryId);
-        if(child)return child.label+(child.deleted||parent.deleted?' (삭제됨)':child.archived?' (이전 분류)':'');
+        if(child)return child.label+(retired(child,entry.date)||retired(parent,entry.date)?' (삭제됨)':child.archived?' (이전 분류)':'');
         return entry.subcategoryId&&entry.subcategoryLabel?entry.subcategoryLabel+' (확인 필요)':'미분류';
     }
     function deletionBlockReason(plan,entries,plans){
@@ -313,7 +325,10 @@ const ExpectedBudget=(()=>{const module={exports:{}};
         return referenced?'This budget is referenced by historical transactions and cannot be deleted.':'';
     }
     // Keep a non-selectable historical record instead of orphaning existing transaction IDs.
-    function removeParent(plan){return {...plan,deleted:true,amount:0,...(Array.isArray(plan.subcategories)?{subcategories:children(plan).map(child=>({...child,deleted:true}))}:{})};}
+    function removeParent(plan,deletedOn=deletionDay()){
+        return {...plan,deleted:true,deletedOn,previousAmount:budget(plan),amount:0,
+            ...(Array.isArray(plan.subcategories)?{subcategories:children(plan).map(child=>child.deleted?child:{...child,deleted:true,deletedOn})}:{})};
+    }
     function allocate(children,total){
         const target=cents(total),weight=children.reduce((sum,child)=>sum+cents(child.amount),0);
         const parts=children.map((child,index)=>({index,value:Math.floor(target*cents(child.amount)/weight),remainder:(target*cents(child.amount))%weight}));
@@ -335,7 +350,7 @@ const ExpectedBudget=(()=>{const module={exports:{}};
             return normalize({...existing,id:existing?.id||item.id,type:'expected',label:item.label,subcategories});
         });
     }
-    const api={template,canonical,hierarchical,children,budget,normalize,resolve,effective,breakdown,subcategoryLabel,deletionBlockReason,removeParent,preview,applyTemplate};
+    const api={template,canonical,hierarchical,children,budget,normalize,resolve,effective,breakdown,subcategoryLabel,deletionBlockReason,removeParent,preview,applyTemplate,retired,deletionDay};
     if(typeof module!=='undefined')module.exports=api;else root.ExpectedBudget=api;
 })(globalThis);
 
@@ -349,10 +364,10 @@ const require=id=>{if(id==='../ee-model.js')return ExpectedBudget;if(id==='./mod
         const today=model.dayKey(now),month=today.slice(0,7);
         const groups=['fixed','expected'].map(type=>({type,budget:0,spent:0}));
         for(const plan of plans){
-            if(plan.deleted)continue;
+            if(ee.retired(plan,month+'-01'))continue;
             const group=groups.find(group=>group.type===(plan.type||'expected'));
             if(!group)continue;
-            const amount=ee.budget({...plan,type:plan.type||'expected'});
+            const amount=ee.budget({...plan,type:plan.type||'expected'},month+'-01');
             if(!Number.isFinite(amount)||amount<0)throw Error('Invalid budget');
             group.budget+=Math.round(amount*100);
         }

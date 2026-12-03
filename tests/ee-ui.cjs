@@ -17,7 +17,7 @@ const entries=[{id:'history',date:'2026-11-02',type:'expense',sourceType:'expect
    },{plans,entries});
    const page=await context.newPage(),errors=[],rateRequests=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',request=>{if(request.url().includes('frankfurter'))rateRequests.push(request.url());});let accept=true;const dialogs=[];page.on('dialog',dialog=>{dialogs.push(dialog.message());accept?dialog.accept():dialog.dismiss();});
    await page.goto(base+'/ledger.html');await page.locator('#budgetProgressRows').waitFor();
-   for(const selector of ['#dashboardSection','#spendingSummarySection','#activitySection','#activitySummarySection','#investmentHubSection'])assert.equal(await page.locator(selector).evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(240, 245, 228)','shared outer card '+selector);
+   for(const selector of ['#dashboardSection','#spendingSummarySection','#activitySection','#activitySummarySection'])assert.equal(await page.locator(selector).evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(240, 245, 228)','shared outer card '+selector);
    for(const selector of ['.balance-card','.budget-overview-card','.investment-hub-summary-card','.ledger-activity-item','.summary-chart','.activity-import-card'])assert.equal(await page.locator(selector).first().evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 255, 255)','shared inner card '+selector);
    assert.equal(await page.locator('#eeProgressRows').count(),0,'expected expense details start closed');
    await page.locator('#budgetProgressRows [data-plan-type="fixed"]').click();await page.locator('#fixedProgressRows').waitFor();
@@ -83,7 +83,9 @@ const entries=[{id:'history',date:'2026-11-02',type:'expense',sourceType:'expect
    await page.locator('#openPlanBtn').click();accept=false;await editor.getByLabel('화장품 삭제',{exact:true}).click();assert.equal(await editor.getByLabel('화장품 삭제',{exact:true}).count(),1);
    accept=true;await editor.getByLabel('화장품 삭제',{exact:true}).click();await page.waitForFunction(()=>JSON.parse(localStorage.ledgerPlanItems).find(row=>row.id==='shop').subcategories.find(row=>row.id==='ee_shopping_1').deleted);
    assert.equal(await editor.getByLabel('화장품 수정',{exact:true}).count(),0);
-   await page.locator('#closePlanBtn').click();assert.match(await page.locator('#activityList [data-id="history"]').textContent(),/삭제됨/);
+   await page.locator('#closePlanBtn').click();
+   const historyLabel=await page.locator('#activityList [data-id="history"]').textContent();
+   assert.match(historyLabel,/화장품/);assert.doesNotMatch(historyLabel,/삭제됨/);
    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.ledgerActivity).find(row=>row.id==='history')),historical);
    await page.locator('#activitySourceType').selectOption('expected');await page.locator('#activityLinkedItem').selectOption('shop');assert.equal(await page.locator('#activitySubcategory option[value="ee_shopping_1"]').count(),0);
    await page.locator('#openPlanBtn').click();await page.evaluate(()=>enterEditMode('shop'));assert.equal(await page.locator('#removePlanItemBtn').isEnabled(),true);

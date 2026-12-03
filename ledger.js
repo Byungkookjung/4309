@@ -3,12 +3,12 @@
 const setupSection = document.getElementById('setupSection');
 const setupForm = document.getElementById('setupForm');
 const dashboardSection = document.getElementById('dashboardSection');
-const investmentHubSection = document.getElementById('investmentHubSection');
-const exchangeSection = document.getElementById('exchangeSection');
+const accountOptions = document.getElementById('accountOptions');
+const investmentDetails = document.getElementById('investmentDetails');
+const investmentSyncStatus = document.getElementById('investmentSyncStatus');
 const spendingSummarySection = document.getElementById('spendingSummarySection');
 const planSection = document.getElementById('planSection');
 const balanceHistorySection = document.getElementById('balanceHistorySection');
-const exchangeHistorySection = document.getElementById('exchangeHistorySection');
 const ledgerCanadaInvestmentReturnEl = document.getElementById('ledgerCanadaInvestmentReturn');
 const ledgerKoreaInvestmentReturnEl = document.getElementById('ledgerKoreaInvestmentReturn');
 
@@ -21,10 +21,6 @@ const editBalancesBtn = document.getElementById('editBalancesBtn');
 const toggleBalancesBtn = document.getElementById('toggleBalancesBtn');
 const balancePanel = document.querySelector('#dashboardSection .balance-panel');
 const balancePanelContent = document.getElementById('balancePanelContent');
-const toggleExchangeBtn = document.getElementById('toggleExchangeBtn');
-const exchangePanel = document.querySelector('#exchangeSection .exchange-panel');
-const exchangePanelHeader = document.querySelector('#exchangeSection .exchange-panel-header');
-const exchangePanelContent = document.getElementById('exchangePanelContent');
 
 const savingDisplay = document.getElementById('savingDisplay');
 const checkingDisplay = document.getElementById('checkingDisplay');
@@ -38,23 +34,6 @@ const balanceHistoryList = document.getElementById('balanceHistoryList');
 const openBalanceHistoryBtn = document.getElementById('openBalanceHistoryBtn');
 const closeBalanceHistoryBtn = document.getElementById('closeBalanceHistoryBtn');
 const clearBalanceHistoryBtn = document.getElementById('clearBalanceHistoryBtn');
-const exchangeHistoryList = document.getElementById('exchangeHistoryList');
-const openExchangeHistoryBtn = document.getElementById('openExchangeHistoryBtn');
-const closeExchangeHistoryBtn = document.getElementById('closeExchangeHistoryBtn');
-const clearExchangeHistoryBtn = document.getElementById('clearExchangeHistoryBtn');
-const saveExchangeSnapshotBtn = document.getElementById('saveExchangeSnapshotBtn');
-const exchangeUpdatedAtEl = document.getElementById('exchangeUpdatedAt');
-const exchangeSourceTextEl = document.getElementById('exchangeSourceText');
-const usdCadRateLabelEl = document.getElementById('usdCadRateLabel');
-const cadKrwRateLabelEl = document.getElementById('cadKrwRateLabel');
-const usdCadFromAmountInput = document.getElementById('usdCadFromAmount');
-const usdCadFromCurrencySelect = document.getElementById('usdCadFromCurrency');
-const usdCadToAmountInput = document.getElementById('usdCadToAmount');
-const usdCadToCurrencySelect = document.getElementById('usdCadToCurrency');
-const cadKrwFromAmountInput = document.getElementById('cadKrwFromAmount');
-const cadKrwFromCurrencySelect = document.getElementById('cadKrwFromCurrency');
-const cadKrwToAmountInput = document.getElementById('cadKrwToAmount');
-const cadKrwToCurrencySelect = document.getElementById('cadKrwToCurrency');
 
 const openPlanBtn = document.getElementById('openPlanBtn');
 const closePlanBtn = document.getElementById('closePlanBtn');
@@ -135,7 +114,6 @@ let hideRentInChart = false;
 const SUMMARY_LEGEND_LIMIT = 10;
 const COLOR_PALETTE = [];
 const reasonColorMap = new Map();
-const toastEl = document.getElementById('toast');
 
 const authApi = window.__ledgerAuth || {};
 const requireAuthRef = authApi.requireAuth;
@@ -144,11 +122,11 @@ let currentUser = null;
 let eePlansReady=!requireAuthRef;
 let balancesUnsub = null;
 let balanceHistoryUnsub = null;
-let exchangeHistoryUnsub = null;
 let planUnsub = null;
 let activityUnsub = null;
 let activityRangeKey = null;
 let activityRangeGeneration = 0;
+let activityReady = false;
 let investmentCurrentUnsub = null;
 let ledgerInvestmentSnapshot = null;
 
@@ -168,10 +146,6 @@ function balanceHistoryCollection(user) {
     return dbRef.collection('users').doc(user.uid).collection('ledgerBalanceHistory');
 }
 
-function exchangeHistoryCollection(user) {
-    return dbRef.collection('users').doc(user.uid).collection('ledgerExchangeHistory');
-}
-
 function activityCollection(user) {
     return dbRef.collection('users').doc(user.uid).collection('ledgerEntries');
 }
@@ -180,18 +154,23 @@ function activityQuery(user,from,to) {
     return activityCollection(user).where('date','>=',from).where('date','<',to);
 }
 
-function syncActivityRange(user) {
+function selectedActivityDates() {
     const {now,startOfWeek,endOfWeek}=getRangeWindow();
     const [start,end]=selectedSummaryRange==='week'?[startOfWeek,endOfWeek]
         :selectedSummaryRange==='year'?[new Date(now.getFullYear(),0,1),new Date(now.getFullYear()+1,0,1)]
         :[new Date(now.getFullYear(),selectedSummaryMonth-1,1),new Date(now.getFullYear(),selectedSummaryMonth,1)];
     const day=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
-    const from=day(start),to=day(end),key=JSON.stringify([user.uid,from,to]);
+    return {from:day(start),to:day(end)};
+}
+
+function syncActivityRange(user) {
+    const {from,to}=selectedActivityDates(),key=JSON.stringify([user.uid,from,to]);
     if(key===activityRangeKey)return;
     if(activityUnsub)activityUnsub();
     activityRangeKey=key;
     const generation=++activityRangeGeneration;
     activityEntries=[];
+    activityReady=false;
     const status=document.getElementById('activitySyncStatus');
     status.textContent='선택한 기간의 거래를 불러오는 중입니다.';
     renderActivity();
@@ -199,6 +178,7 @@ function syncActivityRange(user) {
     activityUnsub=activityQuery(user,from,to).onSnapshot(snapshot=>{
         if(!isCurrent())return;
         status.textContent='';
+        activityReady=true;
         activityEntries=normalizeActivityEntries(snapshot.docs.map(doc=>({...doc.data(),id:doc.id})));
         renderActivity();
     },error=>{
@@ -215,17 +195,19 @@ function investmentCurrentDoc(user) {
 function startLedgerSync(user) {
     if (!dbRef) return;
     if (balancesUnsub) balancesUnsub();
-    if (balanceHistoryUnsub) balanceHistoryUnsub();
-    if (exchangeHistoryUnsub) exchangeHistoryUnsub();
+    stopBalanceHistorySync();
     if (planUnsub) planUnsub();
-    if (investmentCurrentUnsub) investmentCurrentUnsub();
+    stopInvestmentSync();
 
     balancesUnsub = balancesDoc(user).onSnapshot(doc => {
+        const hadBalances=hasBalances();
         balances = doc.exists ? doc.data() : null;
         // Reconnect/cache snapshots must not close the form or discard an in-progress draft.
         if (editingBalances) return;
         if (hasBalances()) {
-            showDashboard();
+            if(hadBalances&&!setupSection.classList.contains('hidden'))showDashboard();
+            else if(hadBalances)renderDashboard();
+            else showDashboard();
         } else {
             showSetup();
         }
@@ -233,64 +215,105 @@ function startLedgerSync(user) {
         document.getElementById('balanceSaveStatus').textContent=LedgerMutations.storageError(error,'잔액을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.');
     });
 
-    balanceHistoryUnsub = balanceHistoryCollection(user)
-        .orderBy('savedAt', 'desc')
-        .limit(30)
-        .onSnapshot(snapshot => {
-            balanceHistoryEntries = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-            renderBalanceHistory();
-        });
-
-
     planUnsub = planCollection(user).onSnapshot(snapshot => {
         planItems = normalizePlanItems(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         eePlansReady=true;
         renderPlan();
         renderDashboard();
         updateActivitySourceControls();
+        renderActivity();
     });
 
     activityRangeKey=null;
     syncActivityRange(user);
 
-    investmentCurrentUnsub = investmentCurrentDoc(user).onSnapshot(doc => {
-        ledgerInvestmentSnapshot = doc.exists ? normalizeInvestmentSnapshot({ id: doc.id, ...doc.data() }) : null;
+}
+
+function stopInvestmentSync() {
+    investmentCurrentUnsub?.();
+    investmentCurrentUnsub=null;
+}
+
+function syncInvestmentPanel() {
+    if(!investmentDetails.open||!accountOptions.open||dashboardSection.classList.contains('hidden')){
+        stopInvestmentSync();
+        return;
+    }
+    if(!isRemoteEnabled()){
+        if(!requireAuthRef){loadInvestmentSnapshot();renderInvestmentHubOverview();}
+        return;
+    }
+    if(investmentCurrentUnsub)return;
+    const account=currentUser;
+    investmentSyncStatus.textContent='Loading investments...';
+    const stop=investmentCurrentDoc(account).onSnapshot(doc=>{
+        if(investmentCurrentUnsub!==stop||currentUser?.uid!==account.uid)return;
+        ledgerInvestmentSnapshot=doc.exists?normalizeInvestmentSnapshot({id:doc.id,...doc.data()}):null;
+        investmentSyncStatus.textContent='';
         renderInvestmentHubOverview();
+    },error=>{
+        if(investmentCurrentUnsub!==stop||currentUser?.uid!==account.uid)return;
+        stopInvestmentSync();
+        investmentSyncStatus.textContent=LedgerMutations.storageError(error,'Could not load investments.');
     });
+    investmentCurrentUnsub=stop;
+}
+
+function stopBalanceHistorySync() {
+    balanceHistoryUnsub?.();
+    balanceHistoryUnsub=null;
+}
+
+function openBalanceHistorySync() {
+    const status=document.getElementById('balanceHistorySyncStatus');
+    if(!isRemoteEnabled()){
+        if(!requireAuthRef){loadBalanceHistory();renderBalanceHistory();}
+        return;
+    }
+    if(balanceHistoryUnsub)return;
+    const account=currentUser;
+    balanceHistoryEntries=[];
+    balanceHistoryList.replaceChildren();
+    clearBalanceHistoryBtn.disabled=true;
+    status.textContent='Loading balance history...';
+    const stop=balanceHistoryCollection(account).orderBy('savedAt','desc').limit(30).onSnapshot(snapshot=>{
+        if(balanceHistoryUnsub!==stop||currentUser?.uid!==account.uid)return;
+        status.textContent='';
+        balanceHistoryEntries=snapshot.docs.map(doc=>({id:doc.id,...doc.data()}));
+        clearBalanceHistoryBtn.disabled=!balanceHistoryEntries.length;
+        renderBalanceHistory();
+    },error=>{
+        if(balanceHistoryUnsub!==stop||currentUser?.uid!==account.uid)return;
+        stopBalanceHistorySync();
+        status.textContent=LedgerMutations.storageError(error,'Could not load balance history.');
+    });
+    balanceHistoryUnsub=stop;
 }
 
 const STORAGE_BALANCES = 'ledgerBalances';
 const STORAGE_BALANCE_HISTORY = 'ledgerBalanceHistory';
-const STORAGE_EXCHANGE_HISTORY = 'ledgerExchangeHistory';
 const STORAGE_PLAN_ITEMS = 'ledgerPlanItems';
 const STORAGE_ACTIVITY = 'ledgerActivity';
 const STORAGE_ACTIVITY_LIST_SIZE = 'ledgerActivityListSize';
 const STORAGE_ACTIVITY_LAST_DATE = 'ledgerActivityLastDate';
 const STORAGE_INVESTMENT_CURRENT = 'investmentCurrentSnapshot';
-const STORAGE_EXCHANGE_RATES = 'ledgerExchangeRates';
 
 let balances = null;
 let balanceHistoryEntries = [];
-let exchangeHistoryEntries = [];
 let planItems = [];
 let editingPlanId = null;
 let activityEntries = [];
 let editingActivityId = null;
 let activityTypeFilter = 'all';
 let selectedActivityId = null;
-let toastTimer = null;
-let toastHideTimer = null;
 let selectedSummaryRange = 'month';
 let selectedSummaryMonth = new Date().getMonth() + 1;
 let balancesCollapsed = false;
-let exchangeCollapsed = true;
 let activityListSize = 'medium';
 let activityImportBusy = false;
 let editingBalances = false, balanceEditBaseline = null, balanceSaving = false;
 let selectedPlanDetailType = null;
-let exchangeRates = null;
 
-const EXCHANGE_SOURCE_URL = 'https://frankfurter.dev/';
 
 const PLAN_TYPES = {
     fixed: 'fixed',
@@ -942,6 +965,7 @@ function getCurrentSummaryRangeText() {
 }
 
 function buildBudgetProgressRows() {
+    const {from}=selectedActivityDates();
     const entriesInRange = getEntriesInSelectedRange();
     const actualByType = entriesInRange.reduce((acc, entry) => {
         if (entry.sourceType === PLAN_TYPES.fixed && entry.type === 'expense') {
@@ -960,21 +984,21 @@ function buildBudgetProgressRows() {
         {
             key: PLAN_TYPES.fixed,
             label: '고정지출',
-            planned: getPlanTotalByType(PLAN_TYPES.fixed),
+            planned: getPlanTotalByType(PLAN_TYPES.fixed,from),
             actual: actualByType.fixed,
             kind: 'expense'
         },
         {
             key: PLAN_TYPES.expected,
             label: '예상 지출',
-            planned: getPlanTotalByType(PLAN_TYPES.expected),
+            planned: getPlanTotalByType(PLAN_TYPES.expected,from),
             actual: actualByType.expected,
             kind: 'expense'
         },
         {
             key: PLAN_TYPES.income,
             label: '예상 수입',
-            planned: getPlanTotalByType(PLAN_TYPES.income),
+            planned: getPlanTotalByType(PLAN_TYPES.income,from),
             actual: actualByType.income,
             kind: 'income'
         },
@@ -1125,9 +1149,11 @@ function buildPlanDetailRows(type) {
         }));
     }
 
-    return getPlanItemsByType(type).map(item => {
+    const {from}=selectedActivityDates();
+    return planItems.filter(item=>item.type===type).flatMap(item => {
         const actual = Number(getActivityAmountForPlanItem(item).toFixed(2));
-        const planned = Number(item.amount || 0);
+        if(ExpectedBudget.retired(item,from))return actual?[{id:item.id,label:item.label,planned:null,actual,deleted:true}]:[];
+        const planned = ExpectedBudget.budget(item,from);
         const remaining = Number((planned - actual).toFixed(2));
         return {
             id: item.id,
@@ -1168,7 +1194,7 @@ function renderPlanDetail() {
 
     if(selectedPlanDetailType===PLAN_TYPES.expected){
         const hierarchy=document.createElement('div');hierarchy.id='eeProgressRows';
-        EELedger.renderProgress(hierarchy,getEntriesInSelectedRange());planDetailRows.append(hierarchy);return;
+        EELedger.renderProgress(hierarchy,getEntriesInSelectedRange(),selectedActivityDates().from);planDetailRows.append(hierarchy);return;
     }
     const cards=document.createElement('div');
     cards.id=selectedPlanDetailType===PLAN_TYPES.fixed?'fixedProgressRows':selectedPlanDetailType===PLAN_TYPES.income?'incomeProgressRows':'unexpectedIncomeProgressRows';
@@ -1178,21 +1204,6 @@ function renderPlanDetail() {
 function togglePlanDetailType(type) {
     selectedPlanDetailType = selectedPlanDetailType === type ? null : type;
     renderPlanDetail();
-}
-
-function showToast(message) {
-    if (!toastEl) return;
-    if (toastTimer) clearTimeout(toastTimer);
-    if (toastHideTimer) clearTimeout(toastHideTimer);
-
-    toastEl.textContent = message;
-    toastEl.classList.remove('hidden');
-    requestAnimationFrame(() => toastEl.classList.add('show'));
-
-    toastTimer = setTimeout(() => {
-        toastEl.classList.remove('show');
-        toastHideTimer = setTimeout(() => toastEl.classList.add('hidden'), 300);
-    }, 3200);
 }
 
 function scheduleMidnightRefresh() {
@@ -1214,263 +1225,9 @@ function formatCurrency(num) {
     });
 }
 
-function formatWon(num) {
-    return '₩' + Math.round(Number(num || 0)).toLocaleString('ko-KR');
-}
-
 function formatPercent(value) {
     const amount = Number(value || 0);
     return `${amount.toFixed(2)}%`;
-}
-
-function formatExchangeValue(currency, value) {
-    return currency === 'KRW' ? formatWon(value) : formatCurrency(value);
-}
-
-function normalizeExchangeRates(data) {
-    if (!data) return null;
-    const usdCad = Number(data.usdCad || 0);
-    const cadKrw = Number(data.cadKrw || 0);
-    if (!(usdCad > 0) || !(cadKrw > 0)) return null;
-    return {
-        date: String(data.date || ''),
-        usdCad: Number(usdCad.toFixed(6)),
-        cadUsd: Number((1 / usdCad).toFixed(6)),
-        cadKrw: Number(cadKrw.toFixed(6)),
-        krwCad: Number((1 / cadKrw).toFixed(8)),
-        fetchedAt: data.fetchedAt || new Date().toISOString()
-    };
-}
-
-function loadExchangeRates() {
-    const raw = localStorage.getItem(STORAGE_EXCHANGE_RATES);
-    exchangeRates = raw ? normalizeExchangeRates(JSON.parse(raw)) : null;
-}
-
-function saveExchangeRates() {
-    if (!exchangeRates) {
-        localStorage.removeItem(STORAGE_EXCHANGE_RATES);
-        return;
-    }
-    localStorage.setItem(STORAGE_EXCHANGE_RATES, JSON.stringify(exchangeRates));
-}
-
-function loadExchangeHistory() {
-    const raw = localStorage.getItem(STORAGE_EXCHANGE_HISTORY);
-    exchangeHistoryEntries = raw ? JSON.parse(raw) : [];
-}
-
-function saveExchangeHistory() {
-    localStorage.setItem(STORAGE_EXCHANGE_HISTORY, JSON.stringify(exchangeHistoryEntries));
-}
-
-function computeExchangeResult(pairKey, amount, fromCurrency) {
-    if (!exchangeRates || !(amount >= 0)) return { currency: '', value: 0 };
-    if (pairKey === 'usd-cad') {
-        if (fromCurrency === 'USD') {
-            return { currency: 'CAD', value: Number((amount * exchangeRates.usdCad).toFixed(2)) };
-        }
-        return { currency: 'USD', value: Number((amount * exchangeRates.cadUsd).toFixed(2)) };
-    }
-
-    if (fromCurrency === 'CAD') {
-        return { currency: 'KRW', value: Math.round(amount * exchangeRates.cadKrw) };
-    }
-    return { currency: 'CAD', value: Number((amount * exchangeRates.krwCad).toFixed(2)) };
-}
-
-function updateExchangePairUI(pairKey) {
-    if (pairKey === 'usd-cad') {
-        const fromCurrency = usdCadFromCurrencySelect ? usdCadFromCurrencySelect.value : 'USD';
-        const amount = Number(usdCadFromAmountInput ? usdCadFromAmountInput.value : 0);
-        const result = computeExchangeResult(pairKey, amount, fromCurrency);
-        if (usdCadToCurrencySelect) usdCadToCurrencySelect.value = result.currency || (fromCurrency === 'USD' ? 'CAD' : 'USD');
-        if (usdCadToAmountInput) {
-            usdCadToAmountInput.value = exchangeRates ? Number(result.value || 0).toFixed(2) : '';
-        }
-        return;
-    }
-
-    const fromCurrency = cadKrwFromCurrencySelect ? cadKrwFromCurrencySelect.value : 'CAD';
-    const amount = Number(cadKrwFromAmountInput ? cadKrwFromAmountInput.value : 0);
-    const result = computeExchangeResult(pairKey, amount, fromCurrency);
-    if (cadKrwToCurrencySelect) cadKrwToCurrencySelect.value = result.currency || (fromCurrency === 'CAD' ? 'KRW' : 'CAD');
-    if (cadKrwToAmountInput) {
-        cadKrwToAmountInput.value = exchangeRates
-            ? (result.currency === 'KRW' ? String(Math.round(result.value || 0)) : Number(result.value || 0).toFixed(2))
-            : '';
-    }
-}
-
-function renderExchangeSection() {
-    if (exchangeUpdatedAtEl) {
-        exchangeUpdatedAtEl.textContent = exchangeRates
-            ? `Rates: ${exchangeRates.date || 'latest'}`
-            : 'Rates unavailable';
-    }
-    if (exchangeSourceTextEl) {
-        exchangeSourceTextEl.textContent = `Source: Frankfurter`;
-    }
-    if (usdCadRateLabelEl) {
-        usdCadRateLabelEl.textContent = exchangeRates
-            ? `1 USD = ${exchangeRates.usdCad.toFixed(4)} CAD`
-            : '1 USD = -- CAD';
-    }
-    if (cadKrwRateLabelEl) {
-        cadKrwRateLabelEl.textContent = exchangeRates
-            ? `1 CAD = ${exchangeRates.cadKrw.toFixed(2)} KRW`
-            : '1 CAD = -- KRW';
-    }
-    updateExchangePairUI('usd-cad');
-    updateExchangePairUI('cad-krw');
-}
-
-async function fetchExchangeRates() {
-    if (exchangeUpdatedAtEl) exchangeUpdatedAtEl.textContent = 'Loading rates...';
-    try {
-        const [usdCadResponse, cadKrwResponse] = await Promise.all([
-            fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD'),
-            fetch('https://api.frankfurter.dev/v1/latest?base=CAD&symbols=KRW')
-        ]);
-
-        if (!usdCadResponse.ok || !cadKrwResponse.ok) {
-            throw new Error('Failed to fetch exchange rates.');
-        }
-
-        const usdCadData = await usdCadResponse.json();
-        const cadKrwData = await cadKrwResponse.json();
-        exchangeRates = normalizeExchangeRates({
-            date: cadKrwData.date || usdCadData.date || '',
-            usdCad: usdCadData && usdCadData.rates ? usdCadData.rates.CAD : 0,
-            cadKrw: cadKrwData && cadKrwData.rates ? cadKrwData.rates.KRW : 0,
-            fetchedAt: new Date().toISOString()
-        });
-        saveExchangeRates();
-        renderExchangeSection();
-    } catch (error) {
-        renderExchangeSection();
-        showToast('Could not refresh exchange rates.');
-    }
-}
-
-function buildExchangeHistoryEntry() {
-    const usdAmount = Number(usdCadFromAmountInput ? usdCadFromAmountInput.value || 0 : 0);
-    const cadAmount = Number(cadKrwFromAmountInput ? cadKrwFromAmountInput.value || 0 : 0);
-    const usdFrom = usdCadFromCurrencySelect ? usdCadFromCurrencySelect.value : 'USD';
-    const cadFrom = cadKrwFromCurrencySelect ? cadKrwFromCurrencySelect.value : 'CAD';
-    const usdResult = computeExchangeResult('usd-cad', usdAmount, usdFrom);
-    const cadResult = computeExchangeResult('cad-krw', cadAmount, cadFrom);
-
-    return {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        savedAt: new Date().toISOString(),
-        rateDate: exchangeRates ? exchangeRates.date : '',
-        usdCad: exchangeRates ? exchangeRates.usdCad : 0,
-        cadKrw: exchangeRates ? exchangeRates.cadKrw : 0,
-        usdCadInput: {
-            amount: usdAmount,
-            from: usdFrom,
-            result: usdResult.value,
-            to: usdResult.currency
-        },
-        cadKrwInput: {
-            amount: cadAmount,
-            from: cadFrom,
-            result: cadResult.value,
-            to: cadResult.currency
-        }
-    };
-}
-
-function renderExchangeHistory() {
-    if (!exchangeHistoryList) return;
-    exchangeHistoryList.innerHTML = '';
-
-    if (!exchangeHistoryEntries.length) {
-        const empty = document.createElement('li');
-        empty.className = 'ledger-history-item empty';
-        empty.textContent = '✨ No saved exchange history yet.';
-        exchangeHistoryList.appendChild(empty);
-        return;
-    }
-
-    exchangeHistoryEntries.forEach(entry => {
-        const item = document.createElement('li');
-        item.className = 'ledger-history-item exchange-history-item';
-        item.dataset.id = String(entry.id);
-        item.innerHTML = `
-            <div class="history-meta">
-                <div class="history-title">${formatHistoryDateTime(entry.savedAt)}</div>
-                <div class="history-sub">Rate date ${entry.rateDate || 'latest'} · USD/CAD ${Number(entry.usdCad || 0).toFixed(4)} · CAD/KRW ${Number(entry.cadKrw || 0).toFixed(2)}</div>
-                <div class="investment-history-breakdown">
-                    <span class="investment-history-line">${Number(entry.usdCadInput.amount || 0).toFixed(2)} ${entry.usdCadInput.from} → ${formatExchangeValue(entry.usdCadInput.to, entry.usdCadInput.result)} ${entry.usdCadInput.to}</span>
-                    <span class="investment-history-line">${Number(entry.cadKrwInput.amount || 0).toFixed(2)} ${entry.cadKrwInput.from} → ${formatExchangeValue(entry.cadKrwInput.to, entry.cadKrwInput.result)} ${entry.cadKrwInput.to}</span>
-                </div>
-            </div>
-            <div class="history-actions">
-                <button type="button" class="icon-btn activity-icon-btn activity-delete-btn" data-action="delete-exchange-history" aria-label="Delete exchange history entry" title="Delete exchange history entry">🗑</button>
-            </div>
-        `;
-        exchangeHistoryList.appendChild(item);
-    });
-}
-
-async function saveExchangeSnapshot() {
-    if (!exchangeRates) {
-        showToast('Refresh exchange rates first.');
-        return;
-    }
-    const entry = buildExchangeHistoryEntry();
-    if (isRemoteEnabled()) {
-        await exchangeHistoryCollection(currentUser).doc(entry.id).set(entry);
-        return;
-    }
-    exchangeHistoryEntries = [entry, ...exchangeHistoryEntries].slice(0, 30);
-    saveExchangeHistory();
-    renderExchangeHistory();
-    showToast('Exchange snapshot saved.');
-}
-
-async function deleteExchangeHistoryEntry(id) {
-    if (!confirm('Delete this exchange history entry?')) return;
-    if (isRemoteEnabled()) {
-        await exchangeHistoryCollection(currentUser).doc(String(id)).delete();
-        return;
-    }
-    exchangeHistoryEntries = exchangeHistoryEntries.filter(entry => String(entry.id) !== String(id));
-    saveExchangeHistory();
-    renderExchangeHistory();
-}
-
-async function clearExchangeHistory() {
-    if (!confirm('Clear all exchange history?')) return;
-    if (!confirm('This will permanently delete every exchange history entry. Continue?')) return;
-    if (isRemoteEnabled()) {
-        const batch = dbRef.batch();
-        exchangeHistoryEntries.forEach(entry => {
-            batch.delete(exchangeHistoryCollection(currentUser).doc(String(entry.id)));
-        });
-        await batch.commit();
-        return;
-    }
-    exchangeHistoryEntries = [];
-    saveExchangeHistory();
-    renderExchangeHistory();
-}
-
-function swapExchangePair(pairKey) {
-    if (pairKey === 'usd-cad') {
-        const nextFrom = usdCadFromCurrencySelect && usdCadFromCurrencySelect.value === 'USD' ? 'CAD' : 'USD';
-        if (usdCadFromCurrencySelect) usdCadFromCurrencySelect.value = nextFrom;
-        if (usdCadToCurrencySelect) usdCadToCurrencySelect.value = nextFrom === 'USD' ? 'CAD' : 'USD';
-        updateExchangePairUI('usd-cad');
-        return;
-    }
-
-    const nextFrom = cadKrwFromCurrencySelect && cadKrwFromCurrencySelect.value === 'CAD' ? 'KRW' : 'CAD';
-    if (cadKrwFromCurrencySelect) cadKrwFromCurrencySelect.value = nextFrom;
-    if (cadKrwToCurrencySelect) cadKrwToCurrencySelect.value = nextFrom === 'CAD' ? 'KRW' : 'CAD';
-    updateExchangePairUI('cad-krw');
 }
 
 function parseInvestmentAmount(value) {
@@ -1590,6 +1347,7 @@ function normalizePlanItem(item) {
         label: String(item.label || '').trim(),
         amount: Number(Number(item.amount || 0).toFixed(2)),
         ...(item.deleted?{deleted:true}:{}),
+        ...(item.deletedOn?{deletedOn:String(item.deletedOn),previousAmount:Number(item.previousAmount||0)}:{}),
         ...(normalizePlanType(item.type)==='expected'&&Array.isArray(item.subcategories)?{subcategories:item.subcategories}:{})
     });
 }
@@ -1626,8 +1384,8 @@ function getPlanItemsByType(type) {
     return planItems.filter(item => item.type === type&&!item.deleted);
 }
 
-function getPlanTotalByType(type) {
-    return getPlanItemsByType(type).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+function getPlanTotalByType(type,periodStart) {
+    return planItems.filter(item=>item.type===type).reduce((sum,item)=>sum+ExpectedBudget.budget(item,periodStart),0);
 }
 
 function getExpenseTotal() {
@@ -1780,6 +1538,7 @@ async function recordBalanceHistory(nextBalances) {
         return;
     }
 
+    loadBalanceHistory();
     balanceHistoryEntries = [entry, ...balanceHistoryEntries].slice(0, 30);
     saveBalanceHistory();
     renderBalanceHistory();
@@ -1797,8 +1556,7 @@ async function deleteBalanceHistoryEntry(id) {
 }
 
 async function clearBalanceHistory() {
-    if (!confirm('Clear all balance history?')) return;
-    if (!confirm('This will permanently delete every balance history entry. Continue?')) return;
+    if (!confirm('Permanently delete the balance history entries shown here?')) return;
     if (isRemoteEnabled()) {
         const batch = dbRef.batch();
         balanceHistoryEntries.forEach(entry => {
@@ -1882,23 +1640,6 @@ function setBalancesCollapsed(collapsed) {
 
 function toggleBalancesPanel() {
     setBalancesCollapsed(!balancesCollapsed);
-}
-
-function setExchangeCollapsed(collapsed) {
-    exchangeCollapsed = Boolean(collapsed);
-    if (exchangePanel) {
-        exchangePanel.classList.toggle('collapsed', exchangeCollapsed);
-    }
-    if (toggleExchangeBtn) {
-        toggleExchangeBtn.setAttribute('aria-expanded', exchangeCollapsed ? 'false' : 'true');
-    }
-    if (exchangePanelContent) {
-        exchangePanelContent.setAttribute('aria-hidden', exchangeCollapsed ? 'true' : 'false');
-    }
-}
-
-function toggleExchangePanel() {
-    setExchangeCollapsed(!exchangeCollapsed);
 }
 
 function getPlanTypeLabel(type) {
@@ -2066,11 +1807,32 @@ function syncActivitySourceWithType() {
     syncActivitySharedControls();
 }
 
+function renderPeriodBudget() {
+    const {from}=selectedActivityDates(),today=getTodayDateString();
+    const current=selectedSummaryRange==='month'&&from.slice(0,7)===today.slice(0,7);
+    const title=document.getElementById('periodBudgetTitle'),amount=document.getElementById('periodBudgetRemaining');
+    const totals=document.getElementById('periodBudgetTotals');
+    document.getElementById('periodBudgetScope').textContent=getCurrentSummaryRangeText()+' · 고정 + 예상 지출';
+    if(isRemoteEnabled()&&(!activityReady||!eePlansReady)){
+        title.textContent=current?'이번 달 남은 예산':'선택 기간 남은 예산';
+        amount.textContent='--';setRemainingStyles(amount,0);totals.textContent='';
+        return;
+    }
+    const rows=buildBudgetProgressRows().filter(row=>row.kind==='expense');
+    const budget=rows.reduce((sum,row)=>sum+Math.round(row.planned*100),0)/100;
+    const spent=rows.reduce((sum,row)=>sum+Math.round(row.actual*100),0)/100;
+    const remaining=budget-spent;
+    title.textContent=(current?'이번 달 ':'선택 기간 ')+(remaining<0?'초과 지출':'남은 예산');
+    amount.textContent=formatCurrency(Math.abs(remaining));setRemainingStyles(amount,remaining);
+    totals.textContent='사용 '+formatCurrency(spent)+' / 월예산 '+formatCurrency(budget);
+}
+
 function renderActivity() {
     if (!activityList) return;
     activityList.innerHTML = '';
     applyActivityListSize();
     renderActivityMonthPicker();
+    renderPeriodBudget();
 
     updateActivitySummaryRangeLabels();
     renderBudgetProgressTable();
@@ -2221,16 +1983,15 @@ function setActivityTypeFilter(filter) {
 }
 
 function showSetup(focus = false) {
+    stopBalanceHistorySync();
+    stopInvestmentSync();
     document.getElementById('balanceSaveStatus').textContent='';
     editingBalances = true;
     balanceEditBaseline = balances ? {...balances} : null;
     setupSection.classList.remove('hidden');
     dashboardSection.classList.add('hidden');
-    if (investmentHubSection) investmentHubSection.classList.add('hidden');
-    if (exchangeSection) exchangeSection.classList.add('hidden');
     if (spendingSummarySection) spendingSummarySection.classList.add('hidden');
     if (balanceHistorySection) balanceHistorySection.classList.add('hidden');
-    if (exchangeHistorySection) exchangeHistorySection.classList.add('hidden');
     if (activitySection) activitySection.classList.add('hidden');
     if (activitySummarySection) activitySummarySection.classList.add('hidden');
     planSection.classList.add('hidden');
@@ -2259,35 +2020,29 @@ function handleSetupBack() {
 }
 
 function showDashboard() {
+    stopBalanceHistorySync();
     editingBalances = false;balanceEditBaseline = null;
     setupSection.classList.add('hidden');
     dashboardSection.classList.remove('hidden');
-    if (investmentHubSection) investmentHubSection.classList.remove('hidden');
-    if (exchangeSection) exchangeSection.classList.remove('hidden');
     if (spendingSummarySection) spendingSummarySection.classList.remove('hidden');
     if (balanceHistorySection) balanceHistorySection.classList.add('hidden');
-    if (exchangeHistorySection) exchangeHistorySection.classList.add('hidden');
     if (activitySection) activitySection.classList.remove('hidden');
     if (activitySummarySection) activitySummarySection.classList.remove('hidden');
     planSection.classList.add('hidden');
     exitEditMode();
     renderDashboard();
-    renderBalanceHistory();
-    renderExchangeHistory();
-    renderExchangeSection();
     setBalancesCollapsed(balancesCollapsed);
-    setExchangeCollapsed(exchangeCollapsed);
+    syncInvestmentPanel();
     renderActivity();
 }
 
 function showPlan() {
+    stopBalanceHistorySync();
+    stopInvestmentSync();
     setupSection.classList.add('hidden');
     dashboardSection.classList.add('hidden');
-    if (investmentHubSection) investmentHubSection.classList.add('hidden');
-    if (exchangeSection) exchangeSection.classList.add('hidden');
     if (spendingSummarySection) spendingSummarySection.classList.add('hidden');
     if (balanceHistorySection) balanceHistorySection.classList.add('hidden');
-    if (exchangeHistorySection) exchangeHistorySection.classList.add('hidden');
     if (activitySection) activitySection.classList.add('hidden');
     if (activitySummarySection) activitySummarySection.classList.add('hidden');
     planSection.classList.remove('hidden');
@@ -2295,31 +2050,15 @@ function showPlan() {
 }
 
 function showBalanceHistory() {
+    stopInvestmentSync();
     setupSection.classList.add('hidden');
     dashboardSection.classList.add('hidden');
-    if (investmentHubSection) investmentHubSection.classList.add('hidden');
-    if (exchangeSection) exchangeSection.classList.add('hidden');
     if (spendingSummarySection) spendingSummarySection.classList.add('hidden');
     if (activitySection) activitySection.classList.add('hidden');
     if (activitySummarySection) activitySummarySection.classList.add('hidden');
     planSection.classList.add('hidden');
     if (balanceHistorySection) balanceHistorySection.classList.remove('hidden');
-    if (exchangeHistorySection) exchangeHistorySection.classList.add('hidden');
-    renderBalanceHistory();
-}
-
-function showExchangeHistory() {
-    setupSection.classList.add('hidden');
-    dashboardSection.classList.add('hidden');
-    if (investmentHubSection) investmentHubSection.classList.add('hidden');
-    if (exchangeSection) exchangeSection.classList.add('hidden');
-    if (spendingSummarySection) spendingSummarySection.classList.add('hidden');
-    if (activitySection) activitySection.classList.add('hidden');
-    if (activitySummarySection) activitySummarySection.classList.add('hidden');
-    planSection.classList.add('hidden');
-    if (balanceHistorySection) balanceHistorySection.classList.add('hidden');
-    if (exchangeHistorySection) exchangeHistorySection.classList.remove('hidden');
-    renderExchangeHistory();
+    openBalanceHistorySync();
 }
 
 async function saveBalancesFromInputs(event) {
@@ -2468,7 +2207,7 @@ async function addPlanItem() {
 async function removeEditingPlanItem() {
     if (!editingPlanId) return;
     const item=planItems.find(row=>String(row.id)===String(editingPlanId));
-    if(!confirm(`「${item?.label||'분류'}」를 삭제할까요?\n하위 분류도 모두 삭제됩니다. 기존 거래 내역과 금액은 그대로 유지됩니다.`))return;
+    if(!confirm(`「${item?.label||'분류'}」를 삭제할까요?\n하위 분류도 모두 삭제됩니다. 새 거래에서는 선택할 수 없고, 삭제 전에 시작한 기간의 예산과 기존 거래는 그대로 유지됩니다.`))return;
     try{await deletePlanItemsSafely([String(editingPlanId)]);}catch(error){alert(LedgerMutations.storageError(error,'예산과 내역을 확인하지 못했습니다. 삭제하지 않았습니다.'));}
 }
 
@@ -2495,7 +2234,7 @@ async function deletePlanItemsSafely(ids) {
             check(latest,history);
             const remaining=raw.flatMap(item=>!ids.includes(String(item.id))?[item]:['expected','fixed'].includes(normalizePlanType(item.type))?[ExpectedBudget.removeParent(item)]:[]);
             localStorage.setItem(STORAGE_PLAN_ITEMS,JSON.stringify(remaining));planItems=normalizePlanItems(remaining);
-            renderPlan();renderDashboard();updateActivitySourceControls();
+            renderPlan();renderDashboard();updateActivitySourceControls();renderActivity();
         });
     }
     exitEditMode();
@@ -2508,7 +2247,17 @@ function mutationStore(user){
         normalizePlan:normalizePlanItem,
         plan:id=>planCollection(user).doc(id),entry:id=>activityCollection(user).doc(id),
         listPlans:async()=>normalizePlanItems(rows(await planCollection(user).get({source:'server'}))),
-        listEntries:async()=>rows(await activityCollection(user).get({source:'server'})).map(normalizeActivityEntry),
+        listEntries:async targets=>{
+            const collection=activityCollection(user);
+            for(const plan of targets){
+                const matches=rows(await collection.where('linkedPlanItemId','==',String(plan.id)).limit(1).get({source:'server'}));
+                if(matches.length)return matches.map(normalizeActivityEntry);
+            }
+            // Older entries can link by label rather than ID; only inspect the affected income types.
+            const types=[...new Set(targets.map(plan=>plan.type))];
+            const query=types.length===1?collection.where('sourceType','==',types[0]):collection.where('sourceType','in',types);
+            return rows(await query.get({source:'server'})).map(normalizeActivityEntry);
+        },
         transaction:callback=>dbRef.runTransaction(callback),
         assertAccount(){if(currentUser?.uid!==user.uid||authApi.auth?.currentUser?.uid!==user.uid)throw Error('Account changed. Nothing was saved or deleted.');}
     };
@@ -2632,8 +2381,9 @@ async function importActivityEntriesFromText() {
     }
 
     setStoredActivityDate(importedEntries[importedEntries.length - 1].date);
+    activityImportBusy=false;
+    clearActivityImport();
     setActivityImportStatus(`Imported ${importedEntries.length} entr${importedEntries.length === 1 ? 'y' : 'ies'}.`, 'success');
-    window.location.reload();
 }
 
 function clearActivityImport() {
@@ -2954,20 +2704,11 @@ if (setupForm) setupForm.addEventListener('submit', saveBalancesFromInputs);
 if (setupBackBtn) setupBackBtn.addEventListener('click', handleSetupBack);
 if (editBalancesBtn) editBalancesBtn.addEventListener('click', () => showSetup(true));
 if (toggleBalancesBtn) toggleBalancesBtn.addEventListener('click', toggleBalancesPanel);
-if (toggleExchangeBtn) toggleExchangeBtn.addEventListener('click', toggleExchangePanel);
-if (exchangePanelHeader) {
-    exchangePanelHeader.addEventListener('click', event => {
-        if (event.target.closest('button')) return;
-        toggleExchangePanel();
-    });
-}
+accountOptions.addEventListener('toggle',syncInvestmentPanel);
+investmentDetails.addEventListener('toggle',syncInvestmentPanel);
 if (openBalanceHistoryBtn) openBalanceHistoryBtn.addEventListener('click', showBalanceHistory);
 if (closeBalanceHistoryBtn) closeBalanceHistoryBtn.addEventListener('click', showDashboard);
 if (clearBalanceHistoryBtn) clearBalanceHistoryBtn.addEventListener('click', clearBalanceHistory);
-if (openExchangeHistoryBtn) openExchangeHistoryBtn.addEventListener('click', showExchangeHistory);
-if (closeExchangeHistoryBtn) closeExchangeHistoryBtn.addEventListener('click', showDashboard);
-if (clearExchangeHistoryBtn) clearExchangeHistoryBtn.addEventListener('click', clearExchangeHistory);
-if (saveExchangeSnapshotBtn) saveExchangeSnapshotBtn.addEventListener('click', saveExchangeSnapshot);
 if (openPlanBtn) openPlanBtn.addEventListener('click', showPlan);
 if (closePlanBtn) closePlanBtn.addEventListener('click', showDashboard);
 if (addPlanItemBtn) addPlanItemBtn.addEventListener('click', addPlanItem);
@@ -3121,23 +2862,6 @@ if (balanceHistoryList) {
         deleteBalanceHistoryEntry(item.dataset.id);
     });
 }
-if (exchangeHistoryList) {
-    exchangeHistoryList.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-action="delete-exchange-history"]');
-        if (!button) return;
-        const item = button.closest('.ledger-history-item');
-        if (!item || item.classList.contains('empty')) return;
-        deleteExchangeHistoryEntry(item.dataset.id);
-    });
-}
-if (usdCadFromAmountInput) usdCadFromAmountInput.addEventListener('input', () => updateExchangePairUI('usd-cad'));
-if (usdCadFromCurrencySelect) usdCadFromCurrencySelect.addEventListener('change', () => updateExchangePairUI('usd-cad'));
-if (cadKrwFromAmountInput) cadKrwFromAmountInput.addEventListener('input', () => updateExchangePairUI('cad-krw'));
-if (cadKrwFromCurrencySelect) cadKrwFromCurrencySelect.addEventListener('change', () => updateExchangePairUI('cad-krw'));
-document.querySelectorAll('.exchange-swap-btn').forEach(button => {
-    button.addEventListener('click', () => swapExchangePair(button.dataset.pair));
-});
-
 const activityExportForm=document.getElementById('activityExportForm');
 if(activityExportForm){
     const start=document.getElementById('activityExportStart'),end=document.getElementById('activityExportEnd');
@@ -3194,7 +2918,6 @@ if(activityExportForm){
 
 
     if (requireAuthRef) {
-        renderInvestmentHubOverview();
         requireAuthRef().then(user => {
             currentUser = user;
             startLedgerSync(user);
@@ -3203,12 +2926,9 @@ if(activityExportForm){
     }
 
     loadBalances();
-    loadBalanceHistory();
     loadPlanItems();
     loadActivityEntries();
-    loadInvestmentSnapshot();
     updateActivitySourceControls();
-    renderInvestmentHubOverview();
 
     if (hasBalances()) {
         showDashboard();

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Expense Ledger</title>
     <link rel="icon" href="favicon-ledger.svg?v=20260911" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=20261116-mobile-controls" />
+    <link rel="stylesheet" href="style.css?v=20261203-ledger-home" />
     <link rel="stylesheet" href="polish.css?v=20261010-header" />
 <link rel="stylesheet" href="frog-theme.css?v=20261016"><link rel="stylesheet" href="ee.css?v=20261106-txt-subcategories"></head>
 <body class="ledger-body">
@@ -55,82 +55,15 @@
                 <p id="balanceSaveStatus" role="status"></p>
             </section>
 
-            <section id="investmentHubSection" class="ledger-card investment-hub-card hidden">
-                <div class="ledger-row">
-                    <h2>Investments</h2>
-                    <a href="investments.html" class="primary-btn link-btn">Open tracker</a>
-                </div>
-                <div class="investment-hub-overview">
-                    <div class="investment-hub-summary-card">
-                        <div class="investment-hub-summary-label">Canada accounts</div>
-                        <div id="ledgerCanadaInvestmentReturn" class="investment-hub-summary-value">0.00%</div>
-                    </div>
-                    <div class="investment-hub-summary-card">
-                        <div class="investment-hub-summary-label">Korea account</div>
-                        <div id="ledgerKoreaInvestmentReturn" class="investment-hub-summary-value">0.00%</div>
-                    </div>
-                </div>
-            </section>
-
-            <section id="dashboardSection" class="ledger-card hidden">
-                <div class="balance-panel">
-                    <div class="ledger-row balance-panel-header">
-                        <button id="toggleBalancesBtn" class="balance-toggle-btn" type="button" aria-expanded="true" aria-controls="balancePanelContent">
-                            <span>Balances</span>
-                            <span class="balance-toggle-icon" aria-hidden="true">▾</span>
-                        </button>
-                        <button id="editBalancesBtn" class="icon-btn balance-edit-btn" type="button" aria-label="Edit balances" title="Edit balances">✎</button>
-                    </div>
-
-                    <div id="balancePanelContent" class="balance-panel-content">
-                        <div class="balance-cards">
-                            <div class="balance-card">
-                                <div class="balance-title">Checking</div>
-                                <div id="checkingDisplay" class="balance-value">$0.00</div>
-                            </div>
-                            <div class="balance-card">
-                                <div class="balance-title">Saving</div>
-                                <div id="savingDisplay" class="balance-value">$0.00</div>
-                            </div>
-                            <div class="balance-card">
-                                <div class="balance-title">Etc</div>
-                                <div id="etcDisplay" class="balance-value">$0.00</div>
-                            </div>
-                        </div>
-
-                        <div class="balance-history-block">
-                            <div class="ledger-row balance-history-header">
-                                <h3>Balance History</h3>
-                                <button id="openBalanceHistoryBtn" class="icon-btn balance-history-view-btn" type="button" aria-label="View balance history" title="View balance history">👁</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
             <section id="spendingSummarySection" class="ledger-card hidden">
                 <div class="ledger-row">
-                    <h2>Budget Overview</h2>
-                    <button id="openPlanBtn" class="primary-btn" type="button">Manage Expenses</button>
+                    <div><h2 id="periodBudgetTitle">이번 달 남은 예산</h2><p id="periodBudgetScope" class="muted"></p></div>
+                    <a class="primary-btn link-btn" href="#activityForm">거래 추가</a>
                 </div>
-                <div class="budget-overview-grid">
-                    <div class="budget-overview-card">
-                        <div class="budget-overview-label">Planned income</div>
-                        <div id="incomeTotal" class="budget-overview-value">$0.00</div>
-                    </div>
-                    <div class="budget-overview-card">
-                        <div class="budget-overview-label">Fixed expenses</div>
-                        <div id="fixedTotal" class="budget-overview-value">$0.00</div>
-                    </div>
-                    <div class="budget-overview-card">
-                        <div class="budget-overview-label">Expected spending</div>
-                        <div id="plannedTotal" class="budget-overview-value">$0.00</div>
-                    </div>
-                    <div class="budget-overview-card">
-                        <div class="budget-overview-label">Estimated savings</div>
-                        <div id="remainingTotal" class="budget-overview-value remaining">$0.00</div>
-                    </div>
-                </div>
+                <p id="periodBudgetRemaining" class="ledger-period-amount">--</p>
+                <p id="periodBudgetTotals" class="muted"></p>
+                <button id="openPlanBtn" class="ghost-btn ledger-budget-settings" type="button">Manage Expenses</button>
+
             </section>
 
             <section id="activitySection" class="ledger-card hidden">
@@ -275,58 +208,141 @@
                         </section>
                     </div>
                 </div>
-                <section class="activity-import-card">
-                    <div class="ledger-row activity-import-header">
-                        <div>
-                            <h3>TXT Activity Import</h3>
-                            <p class="muted">TXT를 올리거나 붙여 넣고, 분류 매칭 결과를 확인한 후 가져오세요.</p>
+
+            </section>
+
+
+            <section id="dashboardSection" class="ledger-card hidden">
+                <details id="accountOptions" class="ledger-extra">
+                    <summary>잔액·투자·예산 설정</summary>
+                    <div class="balance-panel">
+                        <div class="ledger-row balance-panel-header">
+                            <button id="toggleBalancesBtn" class="balance-toggle-btn" type="button" aria-expanded="true" aria-controls="balancePanelContent">
+                                <span>Balances</span>
+                                <span class="balance-toggle-icon" aria-hidden="true">▾</span>
+                            </button>
+                            <button id="editBalancesBtn" class="icon-btn balance-edit-btn" type="button" aria-label="Edit balances" title="Edit balances">✎</button>
                         </div>
-                    </div>
-                    <div class="activity-import-grid">
-                        <div class="field wide activity-import-file-field">
-                            <label for="activityImportFile">TXT file</label>
-                            <input id="activityImportFile" type="file" accept=".txt,text/plain" />
-                        </div>
-                        <div class="field wide activity-import-preview-field">
-                            <label for="activityImportText">Preview</label>
-                            <textarea id="activityImportText" rows="8" placeholder="11/5/2026&#10;- 25 EE 장보기 > 식료품·마트 | 우유, 계란&#10;- 10 EE 장보기 | 기타 구매&#10;+ 50 UI 선물 | 생일"></textarea>
-                            <div id="activityImportStatus" class="activity-import-status" aria-live="polite"></div>
-                            <div id="activityImportMatches" class="activity-import-matches" aria-label="가져올 내역의 분류 매칭 결과"></div>
-                        </div>
-                        <div class="field action">
-                            <label aria-hidden="true">&nbsp;</label>
-                            <div class="activity-import-actions">
-                                <button id="importActivityBtn" class="primary-btn" type="button">Import TXT</button>
-                                <button id="clearActivityImportBtn" class="ghost-btn" type="button">Clear</button>
+
+                        <div id="balancePanelContent" class="balance-panel-content">
+                            <div class="balance-cards">
+                                <div class="balance-card">
+                                    <div class="balance-title">Checking</div>
+                                    <div id="checkingDisplay" class="balance-value">$0.00</div>
+                                </div>
+                                <div class="balance-card">
+                                    <div class="balance-title">Saving</div>
+                                    <div id="savingDisplay" class="balance-value">$0.00</div>
+                                </div>
+                                <div class="balance-card">
+                                    <div class="balance-title">Etc</div>
+                                    <div id="etcDisplay" class="balance-value">$0.00</div>
+                                </div>
+                            </div>
+
+                            <div class="balance-history-block">
+                                <div class="ledger-row balance-history-header">
+                                    <h3>Balance History</h3>
+                                    <button id="openBalanceHistoryBtn" class="icon-btn balance-history-view-btn" type="button" aria-label="View balance history" title="View balance history">👁</button>
+                                </div>
                             </div>
                         </div>
                     </div>
-                    <div class="activity-import-format">
-                        <div class="activity-import-format-title">Budget items you can match</div>
-                        <p class="muted">날짜는 월/일 또는 월/일/연도입니다. 지출은 -, 수입은 +로 시작합니다.</p>
-                        <pre class="activity-import-rules">- 금액 EE 상위 분류 &gt; 하위 분류 | 상세
+                    <details id="investmentDetails" class="ledger-extra">
+                        <summary>Investments</summary>
+                        <section id="investmentHubSection" class="investment-hub-card">
+                            <div class="ledger-row">
+                                <a href="investments.html" class="primary-btn link-btn">Open tracker</a>
+                            </div>
+                            <p id="investmentSyncStatus" class="muted" role="status"></p>
+                            <div class="investment-hub-overview">
+                                <div class="investment-hub-summary-card">
+                                    <div class="investment-hub-summary-label">Canada accounts</div>
+                                    <div id="ledgerCanadaInvestmentReturn" class="investment-hub-summary-value">0.00%</div>
+                                </div>
+                                <div class="investment-hub-summary-card">
+                                    <div class="investment-hub-summary-label">Korea account</div>
+                                    <div id="ledgerKoreaInvestmentReturn" class="investment-hub-summary-value">0.00%</div>
+                                </div>
+                            </div>
+                        </section>
+                    </details>
+                    <details class="ledger-extra">
+                        <summary>Budget Overview</summary>
+                        <div class="budget-overview-grid">
+                            <div class="budget-overview-card">
+                                <div class="budget-overview-label">Planned income</div>
+                                <div id="incomeTotal" class="budget-overview-value">$0.00</div>
+                            </div>
+                            <div class="budget-overview-card">
+                                <div class="budget-overview-label">Fixed expenses</div>
+                                <div id="fixedTotal" class="budget-overview-value">$0.00</div>
+                            </div>
+                            <div class="budget-overview-card">
+                                <div class="budget-overview-label">Expected spending</div>
+                                <div id="plannedTotal" class="budget-overview-value">$0.00</div>
+                            </div>
+                            <div class="budget-overview-card">
+                                <div class="budget-overview-label">Estimated savings</div>
+                                <div id="remainingTotal" class="budget-overview-value remaining">$0.00</div>
+                            </div>
+                        </div>
+                    </details>
+                </details>
+                <details id="transferTools" class="ledger-extra">
+                    <summary>가져오기·내보내기</summary>
+                    <section class="activity-import-card">
+                        <div class="ledger-row activity-import-header">
+                            <div>
+                                <h3>TXT Activity Import</h3>
+                                <p class="muted">TXT를 올리거나 붙여 넣고, 분류 매칭 결과를 확인한 후 가져오세요.</p>
+                            </div>
+                        </div>
+                        <div class="activity-import-grid">
+                            <div class="field wide activity-import-file-field">
+                                <label for="activityImportFile">TXT file</label>
+                                <input id="activityImportFile" type="file" accept=".txt,text/plain" />
+                            </div>
+                            <div class="field wide activity-import-preview-field">
+                                <label for="activityImportText">Preview</label>
+                                <textarea id="activityImportText" rows="8" placeholder="11/5/2026&#10;- 25 EE 장보기 > 식료품·마트 | 우유, 계란&#10;- 10 EE 장보기 | 기타 구매&#10;+ 50 UI 선물 | 생일"></textarea>
+                                <div id="activityImportStatus" class="activity-import-status" aria-live="polite"></div>
+                                <div id="activityImportMatches" class="activity-import-matches" aria-label="가져올 내역의 분류 매칭 결과"></div>
+                            </div>
+                            <div class="field action">
+                                <label aria-hidden="true">&nbsp;</label>
+                                <div class="activity-import-actions">
+                                    <button id="importActivityBtn" class="primary-btn" type="button">Import TXT</button>
+                                    <button id="clearActivityImportBtn" class="ghost-btn" type="button">Clear</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="activity-import-format">
+                            <div class="activity-import-format-title">Budget items you can match</div>
+                            <p class="muted">날짜는 월/일 또는 월/일/연도입니다. 지출은 -, 수입은 +로 시작합니다.</p>
+                            <pre class="activity-import-rules">- 금액 EE 상위 분류 &gt; 하위 분류 | 상세
 - 금액 EE 상위 분류 | 상세
 - 금액 FE 고정지출 이름 | 상세
 + 금액 EI 예상수입 이름 | 상세
 + 금액 UI 내역 이름 | 상세</pre>
-                        <p class="muted">하위 분류는 EE에서만 선택합니다. 생략하면 미분류이며, 상세가 없으면 |도 생략할 수 있습니다. 상세 앞의 첫 | 뒤는 모두 상세로 저장됩니다. FE·EE·EI 이름은 아래 같은 유형의 목록과 일치해야 합니다. 삭제된 분류는 사용할 수 없습니다. 기존의 공백 구분 형식도 그대로 지원합니다. 한 줄이라도 오류가 있으면 전체 가져오기를 중단합니다.</p>
-                        <p class="muted"><a href="activity-import-sample.txt" download>샘플 TXT 다운로드</a> · 샘플의 분류명은 아래 내 분류 목록의 이름으로 바꿔 주세요.</p>
-                        <div id="activityImportBudgetHints" class="activity-import-budget-hints"></div>
-                    </div>
-                </section>
-            <section id="activityExportSection" class="activity-import-card activity-export-card" aria-labelledby="activityExportTitle">
-                <h3 id="activityExportTitle">Excel Activity Export</h3>
-                <p class="muted">Download all income and expenses in your selected period as an Excel (.xlsx) file. Dates, amounts, reasons, details and shared expenses are included.</p>
-                <form id="activityExportForm" class="activity-export-grid">
-                    <div class="field"><label for="activityExportStart">Start date (included)</label><input id="activityExportStart" type="date" required /></div>
-                    <div class="field"><label for="activityExportEnd">End date (not included)</label><input id="activityExportEnd" type="date" required /></div>
-                    <button id="activityExportBtn" class="primary-btn" type="submit">Download Excel</button>
-                </form>
-                <p class="activity-export-help">Only today or earlier dates can be selected. The end date is not included, so today's unfinished day is excluded when it is selected. Once November ends, choose November 1 to December 1 for November only. The file includes Activity and Summary sheets in CAD, with original and my-share amounts.</p>
-                <p id="activityExportStatus" role="status" aria-live="polite"></p>
+                            <p class="muted">하위 분류는 EE에서만 선택합니다. 생략하면 미분류이며, 상세가 없으면 |도 생략할 수 있습니다. 상세 앞의 첫 | 뒤는 모두 상세로 저장됩니다. FE·EE·EI 이름은 아래 같은 유형의 목록과 일치해야 합니다. 삭제된 분류는 사용할 수 없습니다. 기존의 공백 구분 형식도 그대로 지원합니다. 한 줄이라도 오류가 있으면 전체 가져오기를 중단합니다.</p>
+                            <p class="muted"><a href="activity-import-sample.txt" download>샘플 TXT 다운로드</a> · 샘플의 분류명은 아래 내 분류 목록의 이름으로 바꿔 주세요.</p>
+                            <div id="activityImportBudgetHints" class="activity-import-budget-hints"></div>
+                        </div>
+                    </section>
+                    <section id="activityExportSection" class="activity-import-card activity-export-card" aria-labelledby="activityExportTitle">
+                        <h3 id="activityExportTitle">Excel Activity Export</h3>
+                        <p class="muted">Download all income and expenses in your selected period as an Excel (.xlsx) file. Dates, amounts, reasons, details and shared expenses are included.</p>
+                        <form id="activityExportForm" class="activity-export-grid">
+                            <div class="field"><label for="activityExportStart">Start date (included)</label><input id="activityExportStart" type="date" required /></div>
+                            <div class="field"><label for="activityExportEnd">End date (not included)</label><input id="activityExportEnd" type="date" required /></div>
+                            <button id="activityExportBtn" class="primary-btn" type="submit">Download Excel</button>
+                        </form>
+                        <p class="activity-export-help">Only today or earlier dates can be selected. The end date is not included, so today's unfinished day is excluded when it is selected. Once November ends, choose November 1 to December 1 for November only. The file includes Activity and Summary sheets in CAD, with original and my-share amounts.</p>
+                        <p id="activityExportStatus" role="status" aria-live="polite"></p>
+                    </section>
+                </details>
             </section>
-            </section>
-
 
             <section id="planSection" class="ledger-card hidden">
                 <div class="ledger-row">
@@ -404,17 +420,16 @@
                 <div class="ledger-row">
                     <h2>Balance History</h2>
                     <div class="balance-history-actions">
-                        <button id="clearBalanceHistoryBtn" class="danger-btn" type="button">Clear history</button>
+                        <button id="clearBalanceHistoryBtn" class="danger-btn" type="button">Clear shown history</button>
                         <button id="closeBalanceHistoryBtn" class="icon-btn back-icon-btn" type="button" aria-label="Back" title="Back">←</button>
                     </div>
                 </div>
                 <p class="muted">Each saved balance update is kept here so you can review past snapshots.</p>
+                <p id="balanceHistorySyncStatus" class="muted" role="status"></p>
                 <ul id="balanceHistoryList" class="ledger-history-list"></ul>
             </section>
         </main>
     </div>
-
-    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -429,10 +444,10 @@
         })();
     </script>
     <script src="ledger-export.js?v=20261103-frog-polish"></script>
-    <script src="ee-model.js?v=20261116-mobile-settings"></script>
-    <script src="ledger-mutations.js?v=20261203-storage-status"></script>
-    <script src="ee-ui.js?v=20261103-frog-polish"></script>
-    <script src="ledger.js?v=20261203-date-range"></script>
-    <script src="ee-export.js?v=20261103-frog-polish"></script>
+    <script src="ee-model.js?v=20261203-budget-history"></script>
+    <script src="ledger-mutations.js?v=20261203-budget-history"></script>
+    <script src="ee-ui.js?v=20261203-budget-history"></script>
+    <script src="ledger.js?v=20261203-budget-history"></script>
+    <script src="ee-export.js?v=20261203-budget-history"></script>
 </body>
 </html>

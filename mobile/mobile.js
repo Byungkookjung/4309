@@ -2,7 +2,7 @@
     const $ = id => document.getElementById(id);
     const model = MobileModel;
     const money = value => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(value);
-    let user = null, data = null, sample = false, busy = false, version = 0;
+    let user = null, data = null, busy = false, version = 0;
     const syncInterval=15*60*1000;
     let lastAttempt=null;
     let installPrompt = null;
@@ -65,28 +65,16 @@
         }
     }
     function clear() {
-        ++version; busy = false; data = null; lastAttempt=null; sample = false; document.body.dataset.sample = 'false';
-        $('dashboard').hidden = true; $('sampleBadge').hidden = true;
+        ++version; busy = false; data = null; lastAttempt=null;
+        $('dashboard').hidden = true;
         ['spent','earned','budgetRemaining'].forEach(id=>$(id).textContent='—');
         $('budgetGroups').replaceChildren();$('budgetTotal').textContent='';
     }
-    $('refresh').onclick = () => { if (sample) render(); else sync(true); };
-    $('preview').onclick = () => {
-        clear(); sample = true; document.body.dataset.sample = 'true';
-        const today = model.dayKey(new Date());
-        data = {month:today.slice(0,7),jobs:{},budgets:[{id:'rent',type:'fixed',label:'월세',amount:1000},{id:'groceries',type:'expected',label:'장보기',amount:500}],entries:[
-            {date:today,type:'expense',sourceType:'fixed',amount:1000},
-            {date:today,type:'expense',sourceType:'expected',amount:280},
-            {date:today,type:'expense',sourceType:'custom',amount:225.32},
-            {date:today,type:'income',amount:400}
-        ]};
-        $('sampleBadge').hidden = false; $('syncStatus').textContent = 'Sample preview · Sign in above for your data'; render();
-    };
+    $('refresh').onclick = () => sync(true);
     await window.mobileAuthReady;
     const auth = window.__ledgerAuth;
     if (auth?.auth) {
         auth.auth.onAuthStateChanged(account => {
-            if (!account && sample) return;
             clear(); user = account; $('welcome').hidden = !!account; $('signOut').hidden = !account;
             $('refresh').disabled = !account;
             if (account) sync(); else $('syncStatus').textContent = 'Sign in to see your day';
@@ -102,10 +90,10 @@
             try { await auth.auth.signOut(); } catch (_) { $('syncStatus').textContent = 'Sign-out failed. Please retry.'; }
         };
     } else { $('signIn').disabled = true; $('syncStatus').textContent = 'Connection unavailable. Reopen online to sign in.'; }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (sample) render(); else sync(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
     window.addEventListener('online', () => sync());
     window.addEventListener('offline', () => { $('syncStatus').textContent = data ? 'Offline · Showing last update' : 'Offline · Connect to load your data'; });
-    setInterval(() => { if (!document.hidden) { if (sample) render(); else sync(); } }, 60000);
+    setInterval(() => { if (!document.hidden) sync(); }, 60000);
     window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; $('installButton').hidden = false; });
     $('installButton').onclick = async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('installButton').hidden = true; } };
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});

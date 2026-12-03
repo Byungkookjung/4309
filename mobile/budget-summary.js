@@ -5,10 +5,10 @@
         const today=model.dayKey(now),month=today.slice(0,7);
         const groups=['fixed','expected'].map(type=>({type,budget:0,spent:0}));
         for(const plan of plans){
-            if(plan.deleted)continue;
+            if(ee.retired(plan,month+'-01'))continue;
             const group=groups.find(group=>group.type===(plan.type||'expected'));
             if(!group)continue;
-            const amount=ee.budget({...plan,type:plan.type||'expected'});
+            const amount=ee.budget({...plan,type:plan.type||'expected'},month+'-01');
             if(!Number.isFinite(amount)||amount<0)throw Error('Invalid budget');
             group.budget+=Math.round(amount*100);
         }
