@@ -33,10 +33,18 @@ async function harness(kind,cache=new Map(),failure=false,family='medium',now=nu
  class Request{constructor(url){this.url=url;requests.push(url)}async loadString(){
   if(failure)throw Error('offline');this.response={statusCode:200};
   if(this.url.includes('securetoken'))return JSON.stringify({user_id:'fixture',id_token:'id-token',refresh_token:'rotated'});
-  if(this.url.includes('/ledgerEntries')||this.url.includes('/ledgerPlanItems')){
+  if(this.url.endsWith(':runQuery')||this.url.includes('/ledgerPlanItems')){
    if(finance?.deny){this.response.statusCode=403;return '{}';}
    const encode=value=>Array.isArray(value)?{arrayValue:{values:value.map(encode)}}:value&&typeof value==='object'?{mapValue:{fields:Object.fromEntries(Object.entries(value).map(([key,value])=>[key,encode(value)]))}}:typeof value==='boolean'?{booleanValue:value}:typeof value==='number'?{doubleValue:value}:{stringValue:String(value)};
-   return JSON.stringify({documents:(finance?.[this.url.includes('/ledgerEntries')?'entries':'plans']||[]).map((value,index)=>doc(value.id||String(index),encode(value).mapValue.fields))});
+   if(this.url.endsWith(':runQuery')){
+    assert.equal(this.method,'POST');assert.equal(this.headers['Content-Type'],'application/json');
+    const query=JSON.parse(this.body).structuredQuery;
+    assert.deepEqual(query.from,[{collectionId:'ledgerEntries'}]);
+    const {start,end}=mobile.monthRange(new Clock());
+    assert.deepEqual(query.where.compositeFilter.filters.map(({fieldFilter:f})=>[f.field.fieldPath,f.op,f.value.stringValue]),[['date','GREATER_THAN_OR_EQUAL',start],['date','LESS_THAN',end]]);
+    return JSON.stringify((finance?.entries||[]).filter(row=>row.date>=start&&row.date<end).map((row,i)=>({document:doc(String(i),encode(row).mapValue.fields)})));
+   }
+   return JSON.stringify({documents:(finance?.plans||[]).map((row,i)=>doc(row.id||String(i),encode(row).mapValue.fields))});
   }
   if(this.url.includes('/weeklyWorkMeta/jobs')){
    if(!profile){this.response.statusCode=404;return '{}';}
@@ -263,7 +271,9 @@ test('Medium finance widgets match the mobile calculation modules and only read 
   assert.equal(snapshot.finance.month,'2026-11');assert.equal(snapshot.calendar,undefined);
   assert.equal(result.widget.url,'https://todo-ledger.web.app/ledger.html');
   assert.equal(result.images.at(-1).imageSize.height,138);assert.ok(!result.labels.includes('Widget size'));
-  assert.ok(result.requests.some(url=>url.includes('/ledgerEntries?')));
+  assert.ok(result.requests.some(url=>url.endsWith(':runQuery')));
+  assert.ok(!result.requests.some(url=>url.includes('/ledgerEntries?')));
+  assert.equal(+result.widget.refreshAfterDate,Date.parse('2026-11-07T18:30:00Z'));
   assert.equal(result.requests.some(url=>url.includes('/ledgerPlanItems?')),kind==='budget-month');
   assert.ok(!result.requests.some(url=>/weeklyWork|personal/.test(url)));
   if(kind==='budget-month'){

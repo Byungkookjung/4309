@@ -31,7 +31,7 @@
                     <button id="setupBackBtn" class="icon-btn back-icon-btn" type="button" aria-label="Back" title="Back">←</button>
                 </div>
                 <p class="muted">&#x2728; Enter your current balances to get started.</p>
-                <form id="setupForm" class="ledger-grid" onsubmit="return false;">
+                <form id="setupForm" class="ledger-grid">
                     <div class="field">
                         <label for="checkingBalance">Checking</label>
                         <input id="checkingBalance" type="number" inputmode="decimal" step="0.01" placeholder="0.00" />
@@ -46,12 +46,13 @@
                     </div>
                     <div class="field action">
                         <label aria-hidden="true">&nbsp;</label>
-                        <button id="saveBalancesBtn" class="primary-btn save-balances-btn" type="button">
+                        <button id="saveBalancesBtn" class="primary-btn save-balances-btn" type="submit">
                             <span aria-hidden="true">✓</span>
                             <span>Save balances</span>
                         </button>
                     </div>
                 </form>
+                <p id="balanceSaveStatus" role="status"></p>
             </section>
 
             <section id="investmentHubSection" class="ledger-card investment-hub-card hidden">
@@ -211,6 +212,7 @@
                     </button>
                 </div>
                 <div id="activityMonthPicker" class="activity-month-picker" aria-label="Select summary month"></div>
+                <p id="activitySyncStatus" class="muted" role="status"></p>
                 <div class="totals-row">
                     <div>Total income: <span id="activityTotalIncome">$0.00</span></div>
                     <div>Total expense: <span id="activityTotalExpense">$0.00</span></div>
@@ -428,9 +430,9 @@
     </script>
     <script src="ledger-export.js?v=20261103-frog-polish"></script>
     <script src="ee-model.js?v=20261116-mobile-settings"></script>
-    <script src="ledger-mutations.js?v=20261116-mobile-settings"></script>
+    <script src="ledger-mutations.js?v=20261203-storage-status"></script>
     <script src="ee-ui.js?v=20261103-frog-polish"></script>
-    <script src="ledger.js?v=20261116-mobile-settings"></script>
+    <script src="ledger.js?v=20261203-date-range"></script>
     <script src="ee-export.js?v=20261103-frog-polish"></script>
 </body>
 </html>

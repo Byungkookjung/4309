@@ -8,6 +8,10 @@ test('mobile uses Edmonton dates and DST-aware shift instants', () => {
     assert.equal(new Date(model.instant('2026-12-06', '10:00')).toISOString(), '2026-12-06T17:00:00.000Z');
     assert.equal(model.nextDay('2026-12-31'), '2027-01-01');
 });
+test('month query boundaries follow Edmonton midnight across New Year', () => {
+    assert.deepEqual(model.monthRange(new Date('2027-01-01T06:59:59Z')), {start:'2026-12-01',end:'2027-01-01'});
+    assert.deepEqual(model.monthRange(new Date('2027-01-01T07:00:00Z')), {start:'2027-01-01',end:'2027-02-01'});
+});
 test('mobile recovery uses ledger income, shared expense cents and elapsed work', () => {
     const data = base();
     data.entries = [{ date: '2026-10-01', amount: 300, type: 'expense' }, { date: '2026-10-02', amount: 0.03, isShared: true },

@@ -147,6 +147,8 @@ let balanceHistoryUnsub = null;
 let exchangeHistoryUnsub = null;
 let planUnsub = null;
 let activityUnsub = null;
+let activityRangeKey = null;
+let activityRangeGeneration = 0;
 let investmentCurrentUnsub = null;
 let ledgerInvestmentSnapshot = null;
 
@@ -174,6 +176,38 @@ function activityCollection(user) {
     return dbRef.collection('users').doc(user.uid).collection('ledgerEntries');
 }
 
+function activityQuery(user,from,to) {
+    return activityCollection(user).where('date','>=',from).where('date','<',to);
+}
+
+function syncActivityRange(user) {
+    const {now,startOfWeek,endOfWeek}=getRangeWindow();
+    const [start,end]=selectedSummaryRange==='week'?[startOfWeek,endOfWeek]
+        :selectedSummaryRange==='year'?[new Date(now.getFullYear(),0,1),new Date(now.getFullYear()+1,0,1)]
+        :[new Date(now.getFullYear(),selectedSummaryMonth-1,1),new Date(now.getFullYear(),selectedSummaryMonth,1)];
+    const day=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+    const from=day(start),to=day(end),key=JSON.stringify([user.uid,from,to]);
+    if(key===activityRangeKey)return;
+    if(activityUnsub)activityUnsub();
+    activityRangeKey=key;
+    const generation=++activityRangeGeneration;
+    activityEntries=[];
+    const status=document.getElementById('activitySyncStatus');
+    status.textContent='선택한 기간의 거래를 불러오는 중입니다.';
+    renderActivity();
+    const isCurrent=()=>activityRangeGeneration===generation&&currentUser?.uid===user.uid;
+    activityUnsub=activityQuery(user,from,to).onSnapshot(snapshot=>{
+        if(!isCurrent())return;
+        status.textContent='';
+        activityEntries=normalizeActivityEntries(snapshot.docs.map(doc=>({...doc.data(),id:doc.id})));
+        renderActivity();
+    },error=>{
+        if(!isCurrent())return;
+        activityRangeKey=null;
+        status.textContent=LedgerMutations.storageError(error,'거래 내역을 불러오지 못했습니다. 기간을 다시 선택해 주세요.');
+    });
+}
+
 function investmentCurrentDoc(user) {
     return dbRef.collection('users').doc(user.uid).collection('investmentSnapshots').doc('main');
 }
@@ -184,7 +218,6 @@ function startLedgerSync(user) {
     if (balanceHistoryUnsub) balanceHistoryUnsub();
     if (exchangeHistoryUnsub) exchangeHistoryUnsub();
     if (planUnsub) planUnsub();
-    if (activityUnsub) activityUnsub();
     if (investmentCurrentUnsub) investmentCurrentUnsub();
 
     balancesUnsub = balancesDoc(user).onSnapshot(doc => {
@@ -196,6 +229,8 @@ function startLedgerSync(user) {
         } else {
             showSetup();
         }
+    }, error => {
+        document.getElementById('balanceSaveStatus').textContent=LedgerMutations.storageError(error,'잔액을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.');
     });
 
     balanceHistoryUnsub = balanceHistoryCollection(user)
@@ -215,10 +250,8 @@ function startLedgerSync(user) {
         updateActivitySourceControls();
     });
 
-    activityUnsub = activityCollection(user).onSnapshot(snapshot => {
-        activityEntries = normalizeActivityEntries(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        renderActivity();
-    });
+    activityRangeKey=null;
+    syncActivityRange(user);
 
     investmentCurrentUnsub = investmentCurrentDoc(user).onSnapshot(doc => {
         ledgerInvestmentSnapshot = doc.exists ? normalizeInvestmentSnapshot({ id: doc.id, ...doc.data() }) : null;
@@ -2188,6 +2221,7 @@ function setActivityTypeFilter(filter) {
 }
 
 function showSetup(focus = false) {
+    document.getElementById('balanceSaveStatus').textContent='';
     editingBalances = true;
     balanceEditBaseline = balances ? {...balances} : null;
     setupSection.classList.remove('hidden');
@@ -2288,8 +2322,11 @@ function showExchangeHistory() {
     renderExchangeHistory();
 }
 
-async function saveBalancesFromInputs() {
+async function saveBalancesFromInputs(event) {
+    event?.preventDefault();
+    const status=document.getElementById('balanceSaveStatus');
     if(balanceSaving||!setupForm.reportValidity())return;
+    status.textContent='';
     if(requireAuthRef&&!currentUser){alert('계정 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');return;}
     const saving = parseFloat(savingInput.value);
     const checking = parseFloat(checkingInput.value);
@@ -2310,19 +2347,20 @@ async function saveBalancesFromInputs() {
     if (!confirm('Save these balance changes?')) return;
 
     const baseline=balanceEditBaseline;
-    balanceSaving=true;saveBalancesBtn.disabled=true;
+    balanceSaving=true;saveBalancesBtn.disabled=true;status.textContent='잔액을 저장하는 중입니다.';
     try {
         const shouldRecordHistory = !areBalancesEqual(parsed, previousBalances);
         if (isRemoteEnabled()) {
             const account=currentUser;
             const assertAccount=()=>{if(!account||currentUser?.uid!==account.uid||authApi.auth?.currentUser?.uid!==account.uid)throw Error('계정이 변경됐습니다. 새로고침 후 다시 수정해 주세요.');};
             assertAccount();
-            const history=shouldRecordHistory?buildBalanceHistoryEntry(parsed):null;
+            const history=buildBalanceHistoryEntry(parsed);
             await dbRef.runTransaction(async tx=>{
                 assertAccount();const ref=balancesDoc(account),doc=await tx.get(ref),latest=doc.exists?doc.data():null;
                 if((latest||baseline)&&!areBalancesEqual(latest,baseline))throw Error('잔액이 다른 화면에서 변경됐습니다. 뒤로 돌아가 다시 확인해 주세요.');
+                if(areBalancesEqual(latest,parsed))return;
                 assertAccount();tx.set(ref,{...(latest||{}),...parsed});
-                if(history)tx.set(balanceHistoryCollection(account).doc(history.id),history);
+                tx.set(balanceHistoryCollection(account).doc(history.id),history);
             });
             balances=parsed;
             showDashboard();
@@ -2337,8 +2375,9 @@ async function saveBalancesFromInputs() {
         }
         showDashboard();
     } catch (error) {
-        balances = previousBalances;
-        alert(error && error.message ? error.message : 'Failed to save balances.');
+        if(!isRemoteEnabled())balances = previousBalances;
+        status.textContent=LedgerMutations.storageError(error,'잔액을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.')+' 입력한 값은 그대로 있습니다.';
+        alert(status.textContent);
     } finally {balanceSaving=false;saveBalancesBtn.disabled=false;}
 }
 
@@ -2430,7 +2469,7 @@ async function removeEditingPlanItem() {
     if (!editingPlanId) return;
     const item=planItems.find(row=>String(row.id)===String(editingPlanId));
     if(!confirm(`「${item?.label||'분류'}」를 삭제할까요?\n하위 분류도 모두 삭제됩니다. 기존 거래 내역과 금액은 그대로 유지됩니다.`))return;
-    try{await deletePlanItemsSafely([String(editingPlanId)]);}catch(error){alert(error.code?'Could not verify budgets and history. Nothing was deleted.':error.message);}
+    try{await deletePlanItemsSafely([String(editingPlanId)]);}catch(error){alert(LedgerMutations.storageError(error,'예산과 내역을 확인하지 못했습니다. 삭제하지 않았습니다.'));}
 }
 
 async function clearPlan() {
@@ -2438,7 +2477,7 @@ async function clearPlan() {
     const blocked=active.map(item=>ExpectedBudget.deletionBlockReason(item,activityEntries,planItems)).find(Boolean);
     if(blocked){alert(blocked+' Clear all is blocked; no budgets were deleted.');return;}
     if (!confirm('모든 예산 분류와 하위 분류를 삭제할까요? 기존 거래 내역은 유지됩니다.')) return;
-    try{await deletePlanItemsSafely(active.map(item=>String(item.id)));}catch(error){alert(error.code?'Could not verify budgets and history. Nothing was deleted.':error.message);}
+    try{await deletePlanItemsSafely(active.map(item=>String(item.id)));}catch(error){alert(LedgerMutations.storageError(error,'예산과 내역을 확인하지 못했습니다. 삭제하지 않았습니다.'));}
 }
 
 async function deletePlanItemsSafely(ids) {
@@ -2497,6 +2536,10 @@ async function addActivityEntry() {
     const editingEntry = editingActivityId
         ? activityEntries.find(item => String(item.id) === String(editingActivityId))
         : null;
+    if(editingActivityId&&!editingEntry){
+        alert('수정 중인 거래가 현재 목록에 없습니다. 원래 기간을 선택한 뒤 다시 저장해 주세요.');
+        return;
+    }
     const type = getActivityFormType(sourceType, editingEntry ? editingEntry.type : 'expense');
     const linkedItemId = activityLinkedItemSelect ? activityLinkedItemSelect.value : '';
     const savedItem = activityLinkedItemSelect?.selectedOptions[0]?.dataset.savedItem === 'true'
@@ -2556,7 +2599,7 @@ async function addActivityEntry() {
     setStoredActivityDate(date);
 
     try{await saveEntriesSafely([entry],editingActivityId?[String(editingActivityId)]:[]);}
-    catch(error){alert(error.code?'Could not verify budgets and save the transaction. Nothing was saved.':error.message);return;}
+    catch(error){alert(LedgerMutations.storageError(error,'예산 또는 거래 저장을 확인하지 못했습니다.'));return;}
     resetActivityForm();
     renderActivity();
 }
@@ -2907,7 +2950,7 @@ function renderReasonChart(range, now, startOfWeek, endOfWeek) {
 
 }
 
-if (saveBalancesBtn) saveBalancesBtn.addEventListener('click', saveBalancesFromInputs);
+if (setupForm) setupForm.addEventListener('submit', saveBalancesFromInputs);
 if (setupBackBtn) setupBackBtn.addEventListener('click', handleSetupBack);
 if (editBalancesBtn) editBalancesBtn.addEventListener('click', () => showSetup(true));
 if (toggleBalancesBtn) toggleBalancesBtn.addEventListener('click', toggleBalancesPanel);
@@ -2993,6 +3036,7 @@ if (activityMonthPicker) {
         const range = button.dataset.range;
         if (range === 'year' || range === 'week') {
             selectedSummaryRange = range;
+            if(isRemoteEnabled())syncActivityRange(currentUser);
             renderActivity();
             return;
         }
@@ -3000,6 +3044,7 @@ if (activityMonthPicker) {
         if (!Number.isInteger(month) || month < 1 || month > 12) return;
         selectedSummaryMonth = month;
         selectedSummaryRange = 'month';
+        if(isRemoteEnabled())syncActivityRange(currentUser);
         renderActivity();
     });
 }
@@ -3115,11 +3160,11 @@ if(activityExportForm){
         button.disabled=true;showStatus('엑셀 파일을 준비하고 있어요.','loading');
         try{
             LedgerExport.select([],from,to);
-            // Read the entire account collection, independent of visible month/type/list filters.
+            // Export the requested range independently of the visible range.
             let entries=activityEntries;const account=currentUser;
             if(requireAuthRef&&!account)throw Error('계정 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
             if(isRemoteEnabled()){
-                const snapshot=await activityCollection(account).get({source:'server'});
+                const snapshot=await activityQuery(account,from,to).get({source:'server'});
                 if(currentUser?.uid!==account.uid||authApi.auth?.currentUser?.uid!==account.uid)throw Error('로그인 계정이 변경됐습니다. 새로고침 후 다시 시도해 주세요.');
                 entries=normalizeActivityEntries(snapshot.docs.map(doc=>({...doc.data(),id:doc.id})));
             }

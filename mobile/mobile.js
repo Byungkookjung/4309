@@ -3,6 +3,8 @@
     const model = MobileModel;
     const money = value => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(value);
     let user = null, data = null, sample = false, busy = false, version = 0;
+    const syncInterval=15*60*1000;
+    let lastAttempt=null;
     let installPrompt = null;
     function renderBudget() {
         const state=MobileBudget.summarize(data.budgets,data.entries);
@@ -37,14 +39,22 @@
         $('mood').setAttribute('aria-label', state.spent > state.earned ? 'Spending exceeds income' : 'Income covers spending');
         renderBudget();
     }
-    async function sync() {
+    async function sync(force=false) {
         if (!user || busy) return;
+        const {start,end}=model.monthRange();
+        const at=Date.now();
+        if(!force&&(document.hidden||lastAttempt?.start===start&&at-lastAttempt.at<syncInterval))return;
+        lastAttempt={start,at};
         const request = ++version, owner = window.__ledgerAuth.db.collection('users').doc(user.uid);
         busy = true; $('refresh').disabled = true; $('syncStatus').textContent = 'Gathering your day...';
         try {
-            const [entries,budgets]=await Promise.all(['ledgerEntries','ledgerPlanItems'].map(name=>owner.collection(name).get({source:'server'})));
+            const [entries,budgets]=await Promise.all([
+                owner.collection('ledgerEntries').where('date','>=',start).where('date','<',end).get({source:'server'}),
+                owner.collection('ledgerPlanItems').get({source:'server'})
+            ]);
             if (request !== version) return;
-            const next = {jobs:{}, entries:entries.docs.map(doc=>({...doc.data(),id:doc.id})),budgets:budgets.docs.map(doc=>({...doc.data(),id:doc.id})),month:model.dayKey(new Date()).slice(0,7)};
+            if(model.monthRange().start!==start){lastAttempt=null;return;}
+            const next = {jobs:{}, entries:entries.docs.map(doc=>({...doc.data(),id:doc.id})),budgets:budgets.docs.map(doc=>({...doc.data(),id:doc.id})),month:start.slice(0,7)};
             model.summarize(next);MobileBudget.summarize(next.budgets,next.entries);
             data = next; render();
             $('syncStatus').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -55,12 +65,12 @@
         }
     }
     function clear() {
-        ++version; busy = false; data = null; sample = false; document.body.dataset.sample = 'false';
+        ++version; busy = false; data = null; lastAttempt=null; sample = false; document.body.dataset.sample = 'false';
         $('dashboard').hidden = true; $('sampleBadge').hidden = true;
         ['spent','earned','budgetRemaining'].forEach(id=>$(id).textContent='—');
         $('budgetGroups').replaceChildren();$('budgetTotal').textContent='';
     }
-    $('refresh').onclick = () => { if (sample) render(); else sync(); };
+    $('refresh').onclick = () => { if (sample) render(); else sync(true); };
     $('preview').onclick = () => {
         clear(); sample = true; document.body.dataset.sample = 'true';
         const today = model.dayKey(new Date());
@@ -93,7 +103,7 @@
         };
     } else { $('signIn').disabled = true; $('syncStatus').textContent = 'Connection unavailable. Reopen online to sign in.'; }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (sample) render(); else sync(); } });
-    window.addEventListener('online', sync);
+    window.addEventListener('online', () => sync());
     window.addEventListener('offline', () => { $('syncStatus').textContent = data ? 'Offline · Showing last update' : 'Offline · Connect to load your data'; });
     setInterval(() => { if (!document.hidden) { if (sample) render(); else sync(); } }, 60000);
     window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; $('installButton').hidden = false; });
