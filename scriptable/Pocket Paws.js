@@ -727,13 +727,27 @@ async function acceptConnection(){
     forget(PENDING);clearCaches();
     save(CREDENTIALS,{...account,connectionID:UUID.string()});
 }
+function requestError(scope,status){
+    const auth=status===401||status===403||(scope==='TOKEN'&&status===400);
+    return Object.assign(Error(auth?'auth':'network'),{diagnostic:scope+'-'+status});
+}
 async function requestJSON(url,token,body,contentType='application/x-www-form-urlencoded'){
+    const scope=contentType==='application/json'?'QUERY':body?'TOKEN':'READ';
     const request=new Request(url);request.timeoutInterval=12;
-    request.headers=token?{Authorization:'Bearer '+token}:{};
-    if(body){request.method='POST';request.headers['Content-Type']=contentType;request.body=body;}
-    const text=await request.loadString(),status=request.response.statusCode;
-    if(status<200||status>=300)throw Error(status===401||status===403||status===400?'auth':'network');
-    return JSON.parse(text);
+    const headers={Accept:'application/json'};
+    if(token)headers.Authorization='Bearer '+token;
+    if(body){request.method='POST';headers['Content-Type']=contentType;request.body=body;}
+    // Assign the finished headers once rather than mutating the native property getter.
+    request.headers=headers;
+    let response;
+    try{response=await request.loadString();}
+    catch(_){
+        const status=request.response?.statusCode;
+        throw requestError(scope,status>=400?status:'NETWORK');
+    }
+    const status=request.response.statusCode;
+    if(status<200||status>=300)throw requestError(scope,status);
+    try{return JSON.parse(response);}catch(_){throw requestError(scope,'RESPONSE');}
 }
 async function sync(kind){
     const account=read(CREDENTIALS);if(!account)throw Error('auth');
@@ -747,7 +761,7 @@ async function sync(kind){
         const filter=(op,stringValue)=>({fieldFilter:{field:{fieldPath},op,value:{stringValue}}});
         const query={structuredQuery:{from:[{collectionId}],where:{compositeFilter:{op:'AND',filters:[filter('GREATER_THAN_OR_EQUAL',start),filter('LESS_THAN',end)]}}}};
         const rows=await requestJSON(base+':runQuery',token.id_token,JSON.stringify(query),'application/json');
-        if(!Array.isArray(rows)||rows.some(row=>row.error))throw Error('network');
+        if(!Array.isArray(rows)||rows.some(row=>!row||row.error))throw requestError('QUERY','RESPONSE');
         return rows.filter(row=>row.document).map(({document})=>({...Core.fields(document.fields),id:decodeURIComponent(document.name.split('/').pop())}));
     };
     let data={};
@@ -801,7 +815,7 @@ async function sync(kind){
 function text(parent,value,size=14,color='#30422a',bold=false){
     const label=parent.addText(String(value));label.font=bold?Font.boldSystemFont(size):Font.systemFont(size);label.textColor=new Color(color);label.lineLimit=1;label.minimumScaleFactor=.85;return label;
 }
-function widget(kind,snapshot,error,family=config.widgetFamily||'medium'){
+function widget(kind,snapshot,error,family=config.widgetFamily||'medium',diagnostic){
     const small=family==='small',large=family==='large';
     const dimensions=widgetDimensions(family),contentWidth=dimensions.width-(small?20:28);
     const w=new ListWidget();w.setPadding(small?10:14,small?10:14,small?8:12,small?10:14);
@@ -870,8 +884,8 @@ function widget(kind,snapshot,error,family=config.widgetFamily||'medium'){
     const paw=title.addImage(frogStamp());paw.imageSize=new Size(17,17);paw.tintColor=new Color('#789847');
     w.addSpacer(8);
     if(!snapshot){
-        text(w,error==='auth'?'Connect your account':'Unable to sync',16,'#30422a',true).lineLimit=2;
-        w.addSpacer(6);text(w,'Run Pocket Paws in Scriptable.',12,'#69765c').lineLimit=2;
+        text(w,error==='auth'?'Connect your account':diagnostic?.endsWith('-429')?'Firestore limit':'Unable to sync',16,'#30422a',true).lineLimit=2;
+        w.addSpacer(6);text(w,diagnostic||'Run Pocket Paws in Scriptable.',12,'#69765c').lineLimit=2;
         w.url=URLScheme.forRunningScript();return w;
     }
     return w;
@@ -892,14 +906,18 @@ async function run(){
     }
     if(!MODES.includes(kind)){Script.setWidget(widget(kind,null,null,family));return;}
     if(!allowedSizes(kind).includes(family)){Script.setWidget(widget(kind,null,null,family));return;}
-    let snapshot,error;
+    let snapshot,error,diagnostic;
     try{snapshot=await sync(kind);}catch(e){
         error=e.message==='auth'?'auth':'network';const cached=read('pocket-paws-cache-'+kind),account=read(CREDENTIALS);
+        diagnostic=/^(QUERY|READ|TOKEN)-(?:[1-5][0-9]{2}|NETWORK|RESPONSE)$/.test(e.diagnostic||'')?e.diagnostic:undefined;
         if(error!=='auth'&&cached?.layoutVersion===2&&cached?.uid===account?.uid&&cached?.day===MobileModel.dayKey(new Date()))snapshot=cached;
     }
     stage='render-'+kind;
-    const w=widget(kind,snapshot,error,family);Script.setWidget(w);
+    const w=widget(kind,snapshot,error,family,diagnostic);Script.setWidget(w);
     if(!config.runsInWidget){
+        if(snapshot&&diagnostic){
+            const alert=new Alert();alert.title='Showing last sync';alert.message=diagnostic;alert.addAction('OK');await alert.presentAlert();
+        }
         if(family==='small')await w.presentSmall();
         else if(family==='large')await w.presentLarge();
         else await w.presentMedium();

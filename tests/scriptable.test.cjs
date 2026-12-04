@@ -30,14 +30,22 @@ async function harness(kind,cache=new Map(),failure=false,family='medium',now=nu
  const Clock=now?class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return +new Date(now);}}:Date;
  const today=mobile.dayKey(new Clock());
  const doc=(id,fields)=>({name:'x/'+id,fields});
- class Request{constructor(url){this.url=url;requests.push(url)}async loadString(){
+ class Request{constructor(url){this.url=url;requests.push(url)}
+ get headers(){return {...this.assignedHeaders}}
+ set headers(value){this.assignedHeaders={...value}}
+ async loadString(){
   if(failure)throw Error('offline');this.response={statusCode:200};
-  if(this.url.includes('securetoken'))return JSON.stringify({user_id:'fixture',id_token:'id-token',refresh_token:'rotated'});
+  if(this.url.includes('securetoken')){
+   assert.equal(this.headers['Content-Type'],'application/x-www-form-urlencoded');
+   return JSON.stringify({user_id:'fixture',id_token:'id-token',refresh_token:'rotated'});
+  }
   if(this.url.endsWith(':runQuery')||this.url.includes('/ledgerPlanItems')){
    if(finance?.deny){this.response.statusCode=403;return '{}';}
    const encode=value=>Array.isArray(value)?{arrayValue:{values:value.map(encode)}}:value&&typeof value==='object'?{mapValue:{fields:Object.fromEntries(Object.entries(value).map(([key,value])=>[key,encode(value)]))}}:typeof value==='boolean'?{booleanValue:value}:typeof value==='number'?{doubleValue:value}:{stringValue:String(value)};
    if(this.url.endsWith(':runQuery')){
     assert.equal(this.method,'POST');assert.equal(this.headers['Content-Type'],'application/json');
+    assert.equal(this.headers.Authorization,'Bearer id-token');
+    if(finance?.queryStatus){this.response.statusCode=finance.queryStatus;return '{}';}
     const query=JSON.parse(this.body).structuredQuery;
     const [{collectionId}]=query.from;
     const [lower,upper]=query.where.compositeFilter.filters.map(({fieldFilter:f})=>[f.field.fieldPath,f.op,f.value.stringValue]);
@@ -97,6 +105,16 @@ test('local WebView crypto bridge returns plain values and completes create/decr
  assert.equal(result.uid,'fixture');assert.equal(result.refreshToken,'fake-secret');
  params.data=btoa('invalid');
  await assert.rejects(context.callCrypto('decrypt',{...params,privateKey:keys.privateKey}),/pairing/);
+});
+test('date query failures show a safe code without assuming the account is disconnected',async()=>{
+ const now='2026-11-07T18:00:00Z';
+ for(const [status,label] of [[400,'Unable to sync'],[429,'Firestore limit']]){
+  const result=await harness('budget-month',financeCache(),false,'medium',now,null,{queryStatus:status});
+  assert.ok(result.labels.includes(label));
+  assert.ok(result.labels.includes('QUERY-'+status));
+  assert.ok(!result.labels.includes('Connect your account'));
+  assert.ok(!result.requests.some(url=>url.includes('/ledgerEntries?')));
+ }
 });
 
 test('todo category colors match saved categories, default and legacy palette',()=>{
